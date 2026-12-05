@@ -8,17 +8,36 @@ MAX_SYMBOLS = 100
 DEFAULT_WATCHLIST = json.loads((Path(__file__).resolve().parents[1] / 'config/browser-watchlist.json').read_text())
 
 
+def default_watchlist_symbols(conn=None):
+    """Return default browser watchlist: active personal stocks + core benchmarks."""
+    from lib.settings import settings
+    cfg_path = settings().watchlist_config
+    if cfg_path.is_file():
+        try:
+            data = json.loads(cfg_path.read_text(encoding='utf-8'))
+            if isinstance(data, dict) and data.get('version') == 2 and isinstance(data.get('stocks'), list):
+                stocks = [yahoo_symbol(item['symbol']) for item in data['stocks'] if item.get('enabled', True)]
+                benchmarks = ['SPY', 'QQQ']
+                merged = list(dict.fromkeys(stocks + [b for b in benchmarks if b not in stocks]))
+                if merged:
+                    return {'version': 1, 'symbols': merged[:MAX_SYMBOLS]}
+        except (OSError, ValueError, KeyError):
+            pass
+    return DEFAULT_WATCHLIST
+
+
 def normalize(values):
     if not isinstance(values, list) or len(values) > MAX_SYMBOLS:
         raise ValueError('Expected at most 100 symbols')
     result = []
     for value in values:
-        if not isinstance(value, str) or len(value) > 15 or not re.fullmatch(r'[A-Z^][A-Z0-9.^-]{0,14}', value.strip().upper()):
+        if not isinstance(value, str) or len(value) > 15 or not re.fullmatch(r'[A-Z0-9^][A-Z0-9.^-]{0,14}', value.strip().upper()):
             raise ValueError('Invalid symbol (maximum 15 characters)')
         value = yahoo_symbol(value)
         if value not in result:
             result.append(value)
     return result
+
 
 
 def resolve(conn, values, public=False):

@@ -1,0 +1,103 @@
+{
+  "version": 1,
+  "strategies": {
+    "stage2_us": {
+      "enabled": true,
+      "preset": "balanced",
+      "params": {
+        "sma_short": 50,
+        "sma_mid": 150,
+        "sma_long": 200,
+        "sma200_slope_sessions": 20,
+        "min_above_52w_low_pct": 25.0,
+        "max_below_52w_high_pct": -25.0,
+        "rs_sessions": 126,
+        "min_rs_diff_pct": 0.0,
+        "require_all": true,
+        "min_pass": 8,
+        "near_min_pass": 6,
+        "overextended_sma50_pct": 20.0
+      }
+    },
+    "contraction_us": {
+      "enabled": true,
+      "preset": "balanced",
+      "params": {
+        "require_stage2": true,
+        "max_drawdown_52w_pct": -20.0,
+        "max_drawdown_20d_pct": -10.0,
+        "bbw_period": 20,
+        "bbw_lookback": 120,
+        "bbw_percentile_max": 25.0,
+        "vol_ratio_max": 0.75,
+        "vol_dry_days": 5,
+        "vol_dry_min_count": 4,
+        "sma50_slope_min": 0.0,
+        "price_to_sma10_max_dev": 3.0,
+        "require_any_of": ["C3", "C4"],
+        "require_all_of": [],
+        "min_pass": 4,
+        "near_min_pass": 3
+      }
+    },
+    "bottom_fisher_us": {
+      "enabled": true,
+      "preset": "balanced",
+      "params": {
+        "price_to_sma200_min_pct": -15.0,
+        "price_to_sma200_max_pct": 10.0,
+        "quality_lookback_sessions": 120,
+        "min_drawdown_52w_pct": -15.0,
+        "min_drawdown_20d_pct": -8.0,
+        "support_proximity_pct": 3.0,
+        "rsi_period": 14,
+        "rsi_oversold": 35.0,
+        "rsi_divergence_window": 20,
+        "vol_ratio_max": 0.65,
+        "macd_fast": 12,
+        "macd_slow": 26,
+        "macd_signal": 9,
+        "macd_div_min_atr_ratio": 0.05,
+        "require_min_bottom_signals": 1,
+        "min_pass": 5,
+        "near_min_pass": 3,
+        "confirm_vol_ratio": 1.5,
+        "confirm_require_up_day": true
+      }
+    },
+    "checklist_us": {
+      "enabled": true,
+      "preset": "balanced",
+      "params": {
+        "weekly_impulse_required": "green",
+        "ema_fast": 10,
+        "ema_slow": 21,
+        "rsi_period": 14,
+        "rsi_low": 40.0,
+        "rsi_high": 70.0,
+        "require_above_sma200": true,
+        "max_drawdown_52w_pct": -25.0,
+        "min_above_52w_low_pct": 10.0,
+        "vol_ratio_min": 1.0,
+        "vol_expansion_days": 3,
+        "vol_expansion_mult": 1.5,
+        "vol_expansion_require_up_day": true,
+        "min_pass": 7,
+        "near_min_pass": 5
+      }
+    },
+    "buy_us": {
+      "enabled": true,
+      "preset": "balanced",
+      "params": {
+        "sideways_sessions": 30,
+        "max_range_pct": 12.0,
+        "quiet_sessions": 20,
+        "quiet_reference_sessions": 20,
+        "max_quiet_ratio": 0.85,
+        "volume_sessions": 20,
+        "min_volume_multiple": 2.5
+      }
+    }
+  }
+}

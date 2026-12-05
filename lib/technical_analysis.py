@@ -202,27 +202,43 @@ def compute_momentum(data: pd.DataFrame) -> Dict[str, Any]:
     log_ret = np.log(close / close.shift(1))
     hv30 = round(float(log_ret.rolling(30).std().iloc[-1] * np.sqrt(252) * 100), 1) if len(close) >= 32 else None
 
+    # MACD 当日金叉/死叉与多空位置区分
+    macd_prev = float(macd_line.iloc[-2]) if len(macd_line) >= 2 and not np.isnan(macd_line.iloc[-2]) else None
+    sig_prev = float(macd_signal.iloc[-2]) if len(macd_signal) >= 2 and not np.isnan(macd_signal.iloc[-2]) else None
+    macd_cross = '无'
+    if None not in (macd_val, signal_val, macd_prev, sig_prev):
+        if macd_prev <= sig_prev and macd_val > signal_val:
+            macd_cross = '金叉'
+        elif macd_prev >= sig_prev and macd_val < signal_val:
+            macd_cross = '死叉'
+    macd_position = '多头' if (macd_val is not None and signal_val is not None and macd_val > signal_val) else ('空头' if (macd_val is not None and signal_val is not None) else '—')
+
+    stoch_label = '—'
+    if stoch_k_val is not None:
+        stoch_label = '超买' if stoch_k_val >= 80 else ('超卖' if stoch_k_val <= 20 else '中性')
+
     signals = {
-        'rsi6': {'value': rsi6_val, 'label': rsi_label(rsi6_val) if rsi6_val else '—'},
-        'rsi14': {'value': rsi14_val, 'label': rsi_label(rsi14_val) if rsi14_val else '—'},
+        'rsi6': {'value': rsi6_val, 'label': rsi_label(rsi6_val) if rsi6_val is not None else '—'},
+        'rsi14': {'value': rsi14_val, 'label': rsi_label(rsi14_val) if rsi14_val is not None else '—'},
         'stoch': {
             'K': stoch_k_val, 'D': stoch_d_val,
-            'label': '超买' if (stoch_k_val or 0) >= 80 else ('超卖' if (stoch_k_val or 0) <= 20 else '中性'),
+            'label': stoch_label,
         },
         'macd': {
             'line': macd_val,
             'signal': signal_val,
             'histogram': hist_val,
-            'direction': '多头' if (hist_val or 0) > 0 else '空头',
+            'direction': '多头' if (hist_val is not None and hist_val > 0) else ('空头' if hist_val is not None else '—'),
+            'position': macd_position,
             'expanding': macd_expanding,
-            'cross': '金叉' if (macd_val or 0) > (signal_val or 0) else '死叉',
+            'cross': macd_cross,
         },
         'adx': {
             'ADX': adx_val,
             'DI_Plus': dip_val,
             'DI_Minus': dim_val,
-            'strength': adx_label(adx_val) if adx_val else '—',
-            'direction': '多头主导' if (dip_val or 0) > (dim_val or 0) else '空头主导',
+            'strength': adx_label(adx_val) if adx_val is not None else '—',
+            'direction': '多头主导' if (dip_val is not None and dim_val is not None and dip_val > dim_val) else ('空头主导' if (dip_val is not None and dim_val is not None) else '—'),
         },
         'hv30': hv30,
     }
@@ -238,7 +254,7 @@ def compute_support_resistance(data: pd.DataFrame) -> Dict[str, Any]:
 
     返回 dict:
       bollinger: {upper, mid, lower, width_pct, position}
-      vwap20: float
+      vwap20: float | None
       vwap_signal: str
       stat_levels: {'+1σ': float, '-1σ': float, '+2σ': float, '-2σ': float}
       52week: {high, low, pct_from_high, pct_from_low}
@@ -266,13 +282,17 @@ def compute_support_resistance(data: pd.DataFrame) -> Dict[str, Any]:
     elif current <= bb_lower:
         bb_position = '触碰下轨（超卖支撑）'
 
-    # VWAP (20日)
+    # VWAP (20日) — 保护零成交量标的（如 VIX）
     typical = (data['High'] + data['Low'] + data['Close']) / 3
-    vol = data['Volume']
-    cum_tpv = (typical * vol).rolling(period).sum()
-    cum_vol = vol.rolling(period).sum()
-    vwap20 = round(float((cum_tpv / cum_vol).iloc[-1]), 2)
-    vwap_signal = '高于VWAP（多头）' if current > vwap20 else '低于VWAP（空头）'
+    vol = data['Volume'].fillna(0)
+    cum_tpv = (typical * vol).rolling(period).sum().iloc[-1]
+    cum_vol = vol.rolling(period).sum().iloc[-1]
+    if pd.notna(cum_vol) and float(cum_vol) > 0 and pd.notna(cum_tpv):
+        vwap20 = round(float(cum_tpv / cum_vol), 2)
+        vwap_signal = '高于VWAP（多头）' if current > vwap20 else '低于VWAP（空头）'
+    else:
+        vwap20 = None
+        vwap_signal = '不适用（无成交量）'
 
     # 统计区间 (30日)
     mean30 = sma(close, 30)
@@ -282,18 +302,19 @@ def compute_support_resistance(data: pd.DataFrame) -> Dict[str, Any]:
     stat_upper2 = round(float((mean30 + 2 * std30).iloc[-1]), 2)
     stat_lower2 = round(float((mean30 - 2 * std30).iloc[-1]), 2)
 
-    # 52周高低
-    w52_high = round(float(data['High'].max()), 2)
-    w52_low = round(float(data['Low'].min()), 2)
-    pct_from_high = round((current / w52_high - 1) * 100, 1)
-    pct_from_low = round((current / w52_low - 1) * 100, 1)
+    # 52周高低（严格取最近 252 个交易日）
+    window_52w = data.tail(252)
+    w52_high = round(float(window_52w['High'].max()), 2)
+    w52_low = round(float(window_52w['Low'].min()), 2)
+    pct_from_high = round((current / w52_high - 1) * 100, 1) if w52_high > 0 else 0.0
+    pct_from_low = round((current / w52_low - 1) * 100, 1) if w52_low > 0 else 0.0
 
     # 关键支撑阻力归纳
     all_supports = [bb_lower, stat_lower1, w52_low]
-    if current > vwap20:
+    if vwap20 is not None and current > vwap20:
         all_supports.append(vwap20)
     all_resistances = [bb_upper, stat_upper1, w52_high]
-    if current < vwap20:
+    if vwap20 is not None and current < vwap20:
         all_resistances.append(vwap20)
 
     key_supports = sorted(set(round(x, 2) for x in all_supports if x < current), reverse=True)[:3]

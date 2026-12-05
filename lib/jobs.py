@@ -36,9 +36,17 @@ def dependencies(conn):
 
 
 def insert_assets(conn, run_id, assets):
-    conn.executemany('INSERT INTO run_assets(run_id,symbol,name,sector,yf_ticker,is_public,role) VALUES (?,?,?,?,?,?,?)',
-                     [(run_id, a['symbol'], a['name'], a.get('sector') or '', a['yf_ticker'], a['is_public'],
-                       'benchmark' if a['symbol'] in DEPENDENCIES else 'stock') for a in assets])
+    def _role(a):
+        if a['symbol'] in DEPENDENCIES:
+            return 'benchmark'
+        if a.get('source_type') == 'breadth_etf':
+            return 'breadth_etf'
+        return 'stock'
+
+    conn.executemany(
+        'INSERT INTO run_assets(run_id,symbol,name,sector,yf_ticker,is_public,role) VALUES (?,?,?,?,?,?,?)',
+        [(run_id, a['symbol'], a['name'], a.get('sector') or '', a['yf_ticker'], a['is_public'], _role(a)) for a in assets],
+    )
 
 
 def enqueue(trigger, now=None, conn=None):

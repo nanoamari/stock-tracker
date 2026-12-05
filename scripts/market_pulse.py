@@ -402,7 +402,7 @@ def analyze_distribution_days(ticker, data, window=25):
         'warning_level': 'low',
     }
 
-    # Scan the last `window` trading days (skip the last day as "today")
+    # Scan the last `window` trading days (inclusive of the latest session)
     scan_start = max(1, len(data) - window)
 
     for i in range(scan_start, len(data)):
@@ -417,10 +417,11 @@ def analyze_distribution_days(ticker, data, window=25):
         change_pct = (day_close / prev_close - 1) * 100
         vol_ratio = day_volume / prev_volume
 
-        # Check if this day has been "rallied off" (5% rule)
-        rally_from_close = (latest_price / day_close - 1) * 100 if day_close > 0 else 0
+        # IBD 5% expiration rule: once ANY subsequent session closes >= 5% above this day's close, it expires permanently.
+        subsequent_max = float(close.iloc[i + 1:].max()) if i + 1 < len(data) else float(day_close)
+        rally_from_close = (subsequent_max / day_close - 1) * 100 if day_close > 0 else 0
         if rally_from_close >= 5.0:
-            continue  # This distribution day is expired due to rally
+            continue  # Permanently expired due to >= 5% rally
 
         day_date = data.index[i].strftime('%Y-%m-%d') if hasattr(data.index[i], 'strftime') else str(data.index[i])
 
@@ -439,15 +440,15 @@ def analyze_distribution_days(ticker, data, window=25):
             if i == len(data) - 1:
                 result['latest_is_distribution'] = True
 
-        # Stalling Day: closes up but in upper 25% of range, higher volume
+        # Stalling Day (IBD): closes slightly up (< 0.4%) on higher volume, but fails to hold gains
+        # and finishes in the LOWER half of its daily range (<= 0.50), indicating institutional selling into strength.
         elif high is not None and low is not None and change_pct > 0:
             day_high = high.iloc[i]
             day_low = low.iloc[i]
             day_range = day_high - day_low
             if day_range > 0 and vol_ratio > 1.0:
                 close_position = (day_close - day_low) / day_range
-                # Stalling = closes in top 25% of range but gains are small (< 0.4%)
-                if close_position >= 0.75 and change_pct < 0.4:
+                if close_position <= 0.50 and change_pct < 0.4:
                     stall_info = {
                         'date': day_date,
                         'close': round(day_close, 2),

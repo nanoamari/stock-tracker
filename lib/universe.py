@@ -24,13 +24,22 @@ WEEK = 7 * 86400
 RETRY = 86400
 
 
+_US_SHARE_CLASS = re.compile(r'^([A-Z]{1,5})\.([A-Z])$')
+
+
 def yahoo_symbol(symbol):
-    return symbol.strip().upper().replace('.', '-')
+    s = symbol.strip().upper()
+    m = _US_SHARE_CLASS.fullmatch(s)
+    if m:
+        return f'{m.group(1)}-{m.group(2)}'
+    return s
 
 
 def active_clause(alias='w'):
     managed = f'EXISTS (SELECT 1 FROM index_memberships m WHERE m.symbol={alias}.symbol)' if settings().index_universe_enabled else '0'
-    return f'{alias}.enabled=1 AND ({alias}.is_personal=1 OR {managed})'
+    breadth = f"{alias}.source_type='breadth_etf'" if settings().breadth_mode == 'sector_etf' else '0'
+    return f"{alias}.enabled=1 AND ({alias}.is_personal=1 OR {breadth} OR {managed})"
+
 
 
 def validate(snapshot):
@@ -143,24 +152,29 @@ def seed(conn):
 
 
 def initialize():
-    if not settings().index_universe_enabled:
+    cfg = settings()
+    if cfg.index_universe_enabled:
+        from lib.config import sync_watchlist
+        fresh = not db.get_watchlist(enabled_only=False)
+        sync_watchlist()  # Existing database entries remain authoritative.
+        with db.get_db() as conn:
+            conn.execute('BEGIN IMMEDIATE')
+            seed(conn)
+            if fresh:
+                from lib.symbols import DEFAULT_WATCHLIST
+                conn.executemany('UPDATE watchlist SET is_public=1 WHERE symbol=?',
+                                 [(s,) for s in DEFAULT_WATCHLIST['symbols']])
         return
-    from lib.config import sync_watchlist
-    fresh = not db.get_watchlist(enabled_only=False)
-    sync_watchlist()  # Existing database entries remain authoritative.
-    with db.get_db() as conn:
-        conn.execute('BEGIN IMMEDIATE')
-        seed(conn)
-        if fresh:
-            from lib.symbols import DEFAULT_WATCHLIST
-            conn.executemany('UPDATE watchlist SET is_public=1 WHERE symbol=?',
-                             [(s,) for s in DEFAULT_WATCHLIST['symbols']])
+    if cfg.watchlist_auto_sync and cfg.watchlist_config.is_file():
+        from lib.config import sync_watchlist_config
+        sync_watchlist_config()
 
 
 def prepare_run(job, fetcher=None):
-    """Refresh at most weekly before freezing this run; restart reuses its set."""
+    """Refresh universe metadata (weekly for index mode; sync watchlist.json for ETF mode) before freezing this run."""
     from lib import jobs
     fetcher = fetcher or fetch_snapshot
+    cfg = settings()
     with db.get_db() as conn:
         conn.execute('BEGIN IMMEDIATE')
         jobs.fence(conn, job)
@@ -171,11 +185,14 @@ def prepare_run(job, fetcher=None):
         if run['completed'] or run['stage'] == 'calculate':
             conn.execute('UPDATE update_runs SET universe_prepared=1 WHERE run_id=?', (job['run_id'],))
             return
+        if not cfg.index_universe_enabled and cfg.watchlist_auto_sync and cfg.watchlist_config.is_file():
+            from lib.config import sync_watchlist_config
+            sync_watchlist_config(conn=conn)
         seed(conn)
         state = conn.execute('''SELECT u.*,s.fetched_at FROM universe_state u
             JOIN universe_snapshots s USING(snapshot_id)''').fetchone()
         now = time.time()
-        due = bool(settings().index_universe_enabled and state and
+        due = bool(cfg.index_universe_enabled and state and
                    now - datetime.fromisoformat(state['fetched_at']).timestamp() >= WEEK and
                    now - state['last_attempt'] >= RETRY)
         if due:
@@ -201,17 +218,25 @@ def prepare_run(job, fetcher=None):
         conn.execute('DELETE FROM run_assets WHERE run_id=?', (job['run_id'],))
         jobs.insert_assets(conn, job['run_id'], assets)
         state = conn.execute('SELECT snapshot_id,last_error FROM universe_state').fetchone()
-        conn.execute('UPDATE update_runs SET universe_status=? WHERE run_id=?',
-                     ('retained_after_refresh_failure' if state and state['last_error'] else 'frozen' if state else 'unavailable',job['run_id']))
+        if cfg.index_universe_enabled:
+            u_status = 'retained_after_refresh_failure' if state and state['last_error'] else 'frozen' if state else 'unavailable'
+        else:
+            u_status = 'sector_etf'
+        conn.execute('UPDATE update_runs SET universe_status=? WHERE run_id=?', (u_status, job['run_id']))
         conn.execute('UPDATE update_runs SET total=?,universe_snapshot=?,universe_prepared=1 WHERE run_id=?',
-                     (len(assets), state[0] if state and settings().index_universe_enabled else None, job['run_id']))
+                     (len(assets), state[0] if state and cfg.index_universe_enabled else None, job['run_id']))
 
 
 def summary(conn):
+    cfg = settings()
     row = conn.execute('''SELECT u.last_error,s.fetched_at FROM universe_state u
         JOIN universe_snapshots s USING(snapshot_id)''').fetchone()
     counts = dict(conn.execute('SELECT index_id,COUNT(*) FROM index_memberships GROUP BY index_id'))
-    return dict(enabled=settings().index_universe_enabled, counts=counts,
+    etf_count = conn.execute("SELECT COUNT(*) FROM watchlist WHERE enabled=1 AND source_type='breadth_etf'").fetchone()[0]
+    personal_count = conn.execute("SELECT COUNT(*) FROM watchlist WHERE enabled=1 AND is_personal=1").fetchone()[0]
+    return dict(enabled=cfg.index_universe_enabled, breadth_mode=cfg.breadth_mode,
+                etf_count=etf_count, personal_count=personal_count, counts=counts,
                 unique=conn.execute('SELECT COUNT(DISTINCT symbol) FROM index_memberships').fetchone()[0],
                 fetched_at=row['fetched_at'] if row else None, error=row['last_error'] if row else None,
-                stale=bool(row and time.time()-datetime.fromisoformat(row['fetched_at']).timestamp() >= WEEK))
+                stale=bool(cfg.index_universe_enabled and row and time.time()-datetime.fromisoformat(row['fetched_at']).timestamp() >= WEEK))
+

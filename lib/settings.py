@@ -19,16 +19,23 @@ def stamp():
 @dataclass(frozen=True)
 class Settings:
     database: Path = field(default_factory=lambda: Path(os.getenv('STOCK_DB', ROOT / 'data/stock_tracker.db')))
+    watchlist_config: Path = field(default_factory=lambda: Path(os.getenv('WATCHLIST_CONFIG', ROOT / 'config/watchlist.json')))
+    strategies_config: Path = field(default_factory=lambda: Path(os.getenv('STRATEGIES_CONFIG', ROOT / 'config/strategies.json')))
     market_timezone: str = 'America/New_York'
     display_timezone: str = field(default_factory=lambda: os.getenv('DISPLAY_TIMEZONE', 'Asia/Shanghai'))
     calendar: str = 'XNYS'
-    update_time: str = '04:00'
-    notify_time: str = '06:00'
+    update_time: str = field(default_factory=lambda: os.getenv('UPDATE_TIME', '18:30'))
+    notify_time: str = field(default_factory=lambda: os.getenv('NOTIFY_TIME', '20:30'))
     history_days: int = 800
     lease_seconds: int = 90
-    index_universe_enabled: bool = field(default_factory=lambda: os.getenv('INDEX_UNIVERSE_ENABLED', 'true').lower() == 'true')
+    index_universe_enabled: bool = field(default_factory=lambda: os.getenv('INDEX_UNIVERSE_ENABLED', 'false').lower() == 'true')
+    breadth_mode: str = field(default_factory=lambda: os.getenv('BREADTH_MODE', '').strip().lower() or ('index_union' if os.getenv('INDEX_UNIVERSE_ENABLED', 'false').lower() == 'true' else 'sector_etf'))
+    watchlist_auto_sync: bool = field(default_factory=lambda: os.getenv('WATCHLIST_AUTO_SYNC', 'true').lower() == 'true')
+    auto_notify_enabled: bool = field(default_factory=lambda: os.getenv('AUTO_NOTIFY_ENABLED', 'false').lower() == 'true')
     yahoo_min_interval_seconds: float = field(default_factory=lambda: float(os.getenv('YAHOO_MIN_INTERVAL_SECONDS', '5')))
     yahoo_cooldown_seconds: int = field(default_factory=lambda: int(os.getenv('YAHOO_COOLDOWN_SECONDS', '21600')))
+    yahoo_batch_size: int = field(default_factory=lambda: int(os.getenv('YAHOO_BATCH_SIZE', '25')))
+    backfill_budget: int = field(default_factory=lambda: int(os.getenv('BACKFILL_BUDGET', '15')))
     secure_cookies: bool = field(default_factory=lambda: os.getenv('COOKIE_SECURE', 'true').lower() == 'true')
     public_url: str = field(default_factory=lambda: os.getenv('PUBLIC_URL', 'http://127.0.0.1:8000').rstrip('/'))
     hub_url: str = field(default_factory=lambda: os.getenv('NOTIFICATION_API_URL', 'https://notify.watchpoint.space').rstrip('/'))
@@ -38,7 +45,14 @@ class Settings:
         ZoneInfo(self.display_timezone)
         if not 1 <= self.yahoo_min_interval_seconds <= 3600 or self.yahoo_cooldown_seconds < 3600:
             raise ValueError('Yahoo pacing must be 1..3600 seconds; cooldown at least 3600 seconds')
+        if self.breadth_mode not in ('sector_etf', 'index_union'):
+            raise ValueError('BREADTH_MODE must be sector_etf or index_union')
+        if not 1 <= self.yahoo_batch_size <= 100:
+            raise ValueError('YAHOO_BATCH_SIZE must be 1..100')
+        if not 0 <= self.backfill_budget <= 200:
+            raise ValueError('BACKFILL_BUDGET must be 0..200')
 
 
 def settings():
     return Settings()
+

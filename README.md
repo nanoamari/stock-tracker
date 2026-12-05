@@ -2,7 +2,16 @@
 
 [English](README_EN.md) · [部署与升级](DEPLOY.md) · [UI 验收记录](docs/progress/COMPACT_STOCK_UI_RESULTS.md) · [收藏与通知历史验收](docs/progress/GUEST_WATCHLIST_RESULTS.md)
 
-免登录的美股观察网站，保留 FastAPI、Jinja2、原生 JavaScript、Chart.js、SQLite WAL、yfinance 和 notification-hub。概览和“我的关注”由当前浏览器收藏驱动；“发现股票”提供完整公开目录。服务器采集池、浏览器收藏和所有者私人通知名单互不覆盖。
+免登录的美股观察网站，保留 FastAPI、Jinja2、原生 JavaScript、Chart.js、SQLite WAL、yfinance 和 notification-hub。支持统一配置管理、方案 A 行业 ETF 市场广度、可插拔策略引擎与参数预设调优、历史行情离线体检与限额补全，以及收盘后自动推送高可读 Telegram 简报。
+
+## v2 核心升级概览
+
+- **单一关注名单 (`config/watchlist.json`)**：统一维护 4 个基准指数、12 只方案 A 广度 ETF（11 行业 ETF + `RSP` 等权）、个人关注股票（默认网页端公开可见，支持新上市短历史股票如 `SKHY`）及通知设置；通过 `python -m lib.cli sync-watchlist` 增量同步（删除仅软停用，永不删除历史价格），浏览器「管理收藏 → 同步服务端关注名单」一键拉取。
+- **方案 A 市场广度**：以 11 只标普行业 ETF + `RSP` 等权指数替代 518 只指数成分股全量抓取，首页与简报同时展示市场综合评分（0–100）、分项得分、11 行业多头占比、5 日领涨/领跌板块与 `RSP vs SPY` 20 日背离状态，每日采集资产压缩至 ~71 只。
+- **可插拔策略引擎 (`lib/strategies/` + `config/strategies.json`)**：全部 5 个策略（`stage2_us` / `contraction_us` / `bottom_fisher_us` / `checklist_us` / `buy_us`）均支持独立启停、`strict`/`balanced`/`relaxed` 预设档位与细粒度参数覆写，改完参数执行 `python -m lib.cli recalculate` 即可离线重算并记录规则版本与参数指纹。
+- **个股详情与交互增强**：价格图表叠加 `SMA50`/`SMA150`/`SMA200` 与底部成交量柱并支持一键开关；完整展示均线、RSI/KDJ/MACD/ADX/HV30、布林带/VWAP/52周高低/统计区间与斐波那契回调延伸；表格支持点击表头双向升降序切换。
+- **离线体检与限额补全**：`python -m lib.cli audit-prices` 零网络检查缺口、过期、短历史新股与未同步标的；`python -m lib.cli backfill-prices --budget 15` 按优先级限额回补并自动登记停牌空洞（`known_market_gaps`）与新股 IPO 日期（`ipo_date_verified`）。
+- **收盘自动推送与新版简报**：`docker-compose.yml` 挂载 `./config:/app/config:ro` 并默认在 `scheduler` 开启 `AUTO_NOTIFY_ENABLED=true`，美东交易日收盘后更新完成即自动推送包含市场评分、行业广度、多策略共振与关注股策略得分全景的简报；延迟提醒使用独立去重键，不阻塞正式简报补发。详细升级步骤见 [部署与升级](DEPLOY.md)。
 
 ## 新增 BUY 与页面信息优化
 

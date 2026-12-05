@@ -197,7 +197,7 @@ def detect_rsi_divergence(close: pd.Series, rsi_series: pd.Series,
 
 
 def detect_macd_divergence(close: pd.Series, histogram: pd.Series,
-                           window: int = 20) -> Tuple[bool, str]:
+                           window: int = 20, min_delta: Optional[float] = None) -> Tuple[bool, str]:
     """
     检测 MACD 底背离：价格创新低但 MACD 柱状图抬高
     返回: (is_divergence, detail_string)
@@ -218,20 +218,21 @@ def detect_macd_divergence(close: pd.Series, histogram: pd.Series,
     first_low_idx = first_half.idxmin()
     second_low_idx = second_half.idxmin()
 
-    first_price = first_half[first_low_idx]
-    second_price = second_half[second_low_idx]
+    # Ensure the two lows are distinct troughs (at least 3 bars apart)
+    first_pos = recent_close.index.get_loc(first_low_idx)
+    second_pos = recent_close.index.get_loc(second_low_idx)
+    if isinstance(first_pos, int) and isinstance(second_pos, int) and (second_pos - first_pos) >= 3:
+        first_price = first_half[first_low_idx]
+        second_price = second_half[second_low_idx]
 
-    first_hist = histogram.loc[first_low_idx] if first_low_idx in histogram.index else None
-    second_hist = histogram.loc[second_low_idx] if second_low_idx in histogram.index else None
+        first_hist = histogram.loc[first_low_idx] if first_low_idx in histogram.index else None
+        second_hist = histogram.loc[second_low_idx] if second_low_idx in histogram.index else None
 
-    if first_hist is None or second_hist is None:
-        return False, ""
-    if pd.isna(first_hist) or pd.isna(second_hist):
-        return False, ""
-
-    # 底背离：价格更低但 MACD 柱状图更高（不那么负）
-    if second_price <= first_price * 1.01 and second_hist > first_hist + 0.01:
-        return True, f"MACD 柱状图抬升 {first_hist:.3f}→{second_hist:.3f}"
+        if first_hist is not None and second_hist is not None and not pd.isna(first_hist) and not pd.isna(second_hist):
+            # Scale minimum improvement with price if no explicit ATR-scaled delta is supplied
+            delta_req = min_delta if min_delta is not None else max(float(second_price) * 0.0002, 1e-4)
+            if second_price <= first_price * 1.01 and second_hist > first_hist + delta_req:
+                return True, f"MACD 柱状图抬升 {first_hist:.3f}→{second_hist:.3f}"
 
     # 柱状图由负转正也是强信号
     if len(recent_hist) >= 3:
@@ -345,26 +346,17 @@ def elder_impulse(close: pd.Series, ema_period: int = 13,
     规则:
       - EMA(13) 上升 AND MACD-Histogram 上升 → Green (多头)
       - EMA(13) 下降 AND MACD-Histogram 下降 → Red (空头)
-      - 其他 → Blue (中性/犹豫)
-
-    参数:
-      close: 收盘价序列
-      ema_period: EMA 周期 (默认 13)
-      macd_fast/slow/signal: MACD 参数
-
-    返回:
-      (impulse_color, ema_series, macd_hist)
-      impulse_color: Series of 'green' | 'red' | 'blue'
+      - 其他（含走平或分歧）→ Blue (中性/犹豫)
     """
     ema_val = ema(close, ema_period)
     _, _, hist = macd(close, macd_fast, macd_slow, macd_signal)
 
-    ema_rising = ema_val.diff() > 0
-    hist_rising = hist.diff() > 0
+    ema_diff = ema_val.diff()
+    hist_diff = hist.diff()
 
     color = pd.Series('blue', index=close.index)
-    color[(ema_rising) & (hist_rising)] = 'green'
-    color[(~ema_rising) & (~hist_rising)] = 'red'
+    color[(ema_diff > 0) & (hist_diff > 0)] = 'green'
+    color[(ema_diff < 0) & (hist_diff < 0)] = 'red'
 
     return color, ema_val, hist
 

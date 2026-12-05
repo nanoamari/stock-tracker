@@ -10,6 +10,8 @@ def database(tmp_path, monkeypatch):
     monkeypatch.setenv('STOCK_DB', str(path))
     monkeypatch.setenv('COOKIE_SECURE', 'false')
     monkeypatch.setenv('INDEX_UNIVERSE_ENABLED', 'false')  # Small deterministic fixtures; universe tests opt in.
+    monkeypatch.setenv('WATCHLIST_AUTO_SYNC', 'false')     # Prevent tests from seeding real watchlist.json automatically.
+    monkeypatch.setenv('AUTO_NOTIFY_ENABLED', 'false')
     migrate()
     return path
 

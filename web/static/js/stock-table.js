@@ -7,13 +7,32 @@
         if (cls) node.className = cls;
         return node;
     };
-    const names = {
+    const fallbackNames = {
         stage2_us: 'Stage 2',
         contraction_us: t('Contraction', '收缩候选'),
         bottom_fisher_us: t('Countertrend', '逆势观察'),
         checklist_us: t('Checklist', '条件清单'),
         buy_us: 'BUY',
     };
+    const names = {};
+    const conditionLabels = {};
+    try {
+        const metaNode = document.querySelector('#strategies-meta');
+        const parsed = metaNode ? JSON.parse(metaNode.textContent || '[]') : [];
+        if (Array.isArray(parsed) && parsed.length) {
+            for (const item of parsed) {
+                names[item.id] = item.name || fallbackNames[item.id] || item.id;
+                if (item.conditions && typeof item.conditions === 'object') {
+                    conditionLabels[item.id] = item.conditions;
+                }
+            }
+        }
+    } catch {
+        /* Fallback to default strategy names in minimal test environments. */
+    }
+    if (!Object.keys(names).length) {
+        Object.assign(names, fallbackNames);
+    }
     const states = {
         ok: t('Available', '可用'),
         pending: t('Pending update', '待更新'),
@@ -29,8 +48,15 @@
     const pct = (v) => (Number.isFinite(v) ? (v > 0 ? '+' : '') + v.toFixed(2) + '%' : '—');
     const tone = (v) => (v > 0 ? 'positive' : v < 0 ? 'negative' : 'neutral');
     const canonical = (s) => s.replaceAll('.', '-');
-    const metricLabels = JSON.parse(document.querySelector('#metric-labels').textContent);
+    const metricLabels = (() => {
+        try {
+            return JSON.parse(document.querySelector('#metric-labels')?.textContent || '{}');
+        } catch {
+            return {};
+        }
+    })();
     const metricLabel = (key) => metricLabels[key] || key.replaceAll('_', ' ');
+    const isNonStock = (asset) => asset.role === 'benchmark' || asset.role === 'breadth_etf';
     function historyWindow(rows, months) {
         const end = rows.at(-1)?.date;
         if (!end || !months) return { selected: rows, limited: false };
@@ -76,12 +102,20 @@
         return svg;
     }
     function state(asset, key) {
-        if (asset.role === 'benchmark') return { text: t('N/A', '不适用'), cls: 'muted' };
+        if (isNonStock(asset)) return { text: t('N/A', '不适用'), cls: 'muted' };
         const r = asset.strategies?.[key] || {};
         if (r.status !== 'ok') return { text: states[r.status] || t('Not calculated', '该批次未计算'), cls: 'warning' };
         return {
             text:
-                (r.is_signal ? (key === 'buy_us' ? 'BUY' : t('Match', '匹配')) : key === 'buy_us' && r.metrics?.in_buy_pool ? t('In pool; awaiting trigger', '池内待触发') : r.near ? t('Near', '接近') : t('No match', '未匹配')) +
+                (r.is_signal
+                    ? key === 'buy_us'
+                        ? 'BUY'
+                        : t('Match', '匹配')
+                    : key === 'buy_us' && r.metrics?.in_buy_pool
+                      ? t('In pool; awaiting trigger', '池内待触发')
+                      : r.near
+                        ? t('Near', '接近')
+                        : t('No match', '未匹配')) +
                 (r.score == null ? '' : ' ' + Number(r.score).toFixed(0)) +
                 (r.passed == null ? '' : ` · ${r.passed}/${r.total}`),
             cls: r.is_signal ? 'positive' : r.near ? 'warning' : 'muted',
@@ -89,12 +123,12 @@
     }
     function volume(asset) {
         const node = el('div', undefined, 'volume-evidence');
-        const view = asset.volume_view || {summary: [['Not calculated in this batch', '该批次未计算量价']], details: []};
-        view.summary.forEach(line => node.append(el('div', t(...line))));
+        const view = asset.volume_view || { summary: [['Not calculated in this batch', '该批次未计算量价']], details: [] };
+        view.summary.forEach((line) => node.append(el('div', t(...line))));
         if (view.details.length) {
             const details = el('details');
             details.append(el('summary', t('Price/volume evidence', '量价依据')));
-            view.details.forEach(line => details.append(el('p', t(...line))));
+            view.details.forEach((line) => details.append(el('p', t(...line))));
             node.append(details);
         }
         return node;
@@ -150,11 +184,12 @@
             if (col.strategy) th.classList.add('col-strategy');
             if (col.sort) {
                 const selected = config.sort === col.sort && (!col.strategy || config.strategy === col.key);
+                const effectiveOrder = config.order || (col.sort === 'symbol' ? 'asc' : 'desc');
                 th.setAttribute(
                     'aria-sort',
-                    selected ? (col.sort === 'symbol' ? 'ascending' : 'descending') : 'none',
+                    selected ? (effectiveOrder === 'asc' ? 'ascending' : 'descending') : 'none',
                 );
-                const b = el('button', col.label + (selected ? (col.sort === 'symbol' ? ' ↑' : ' ↓') : ''));
+                const b = el('button', col.label + (selected ? (effectiveOrder === 'asc' ? ' ↑' : ' ↓') : ''));
                 b.type = 'button';
                 b.dataset.sort = col.sort;
                 if (col.strategy) b.dataset.strategy = col.key;
@@ -175,7 +210,9 @@
                     const s = state(a, col.key);
                     cell.append(el('span', s.text, s.cls));
                     if (col.key === 'buy_us' && a.strategies?.buy_us?.status === 'ok' && a.strategies.buy_us.is_signal)
-                        cell.append(el('small', t('Reference close ', '参考收盘价 ') + money(a.strategies.buy_us.metrics.reference_price)));
+                        cell.append(
+                            el('small', t('Reference close ', '参考收盘价 ') + money(a.strategies.buy_us.metrics.reference_price)),
+                        );
                 } else if (col.key === 'favorite') cell.append(favorite(a.symbol));
                 else if (col.key === 'identity') {
                     const identity = el('div', undefined, 'identity');
@@ -216,13 +253,14 @@
                 } else if (col.key === 'volume') cell.append(volume(a));
                 else if (col.key === 'brief') {
                     if (a.role === 'benchmark') cell.textContent = t('N/A · benchmark', '不适用 · 基准');
+                    else if (a.role === 'breadth_etf') cell.textContent = t('N/A · sector ETF', '不适用 · 行业ETF');
                     else {
                         const active = Object.keys(names).filter((k) => a.strategies?.[k]?.is_signal);
-                        const near = Object.keys(names).filter((k) => a.strategies?.[k]?.near);
+                        const nearList = Object.keys(names).filter((k) => a.strategies?.[k]?.near);
                         const uncertain = Object.keys(names).some((k) => a.strategies?.[k]?.status !== 'ok');
                         cell.textContent =
                             (active.map((k) => names[k]).join(' · ') ||
-                                near.map((k) => names[k] + ' ' + t('near', '接近')).join(' · ') ||
+                                nearList.map((k) => names[k] + ' ' + t('near', '接近')).join(' · ') ||
                                 t('No matches', '无匹配')) +
                             (uncertain ? ' · ' + t('Incomplete', '数据不足') : '');
                         cell.title = Object.keys(names)
@@ -242,7 +280,7 @@
                 row.append(cell);
             }
             body.append(row);
-            if (config.report && a.role !== 'benchmark') {
+            if (config.report && !isNonStock(a)) {
                 const extra = el('tr', undefined, 'history-row'),
                     td = el('td');
                 td.colSpan = columns.length;
@@ -269,17 +307,31 @@
                                   ),
                         ),
                     );
-                    for (const [condition, value] of Object.entries(r.conditions || {}))
+                    const condDetails = r.condition_details || r.details || r.metrics?.condition_details || {};
+                    const condNames = conditionLabels[key] || {};
+                    for (const [condition, value] of Object.entries(r.conditions || {})) {
+                        const labelText = condNames[condition] ? `${condition} ${condNames[condition]}` : condition;
+                        const diag = condDetails[condition] ? ` (${condDetails[condition]})` : '';
                         section.append(
                             el(
                                 'p',
-                                (value === true ? '✓ ' : value === false ? '✕ ' : '— ') +
-                                    (r.details?.[condition] || condition),
+                                (value === true ? '✓ ' : value === false ? '✕ ' : '— ') + labelText + diag,
                             ),
                         );
-                    for (const [key, value] of Object.entries(r.metrics || {}))
-                        if (typeof value === 'number')
-                            section.append(el('p', metricLabel(key) + ': ' + value.toFixed(2)));
+                    }
+                    const seenMetrics = new Set();
+                    for (const sourceObj of [r.metrics || {}, r.metrics?.metrics || {}]) {
+                        for (const [mKey, value] of Object.entries(sourceObj)) {
+                            if (
+                                typeof value === 'number' &&
+                                !seenMetrics.has(mKey) &&
+                                !['is_stage2', 'is_vcp', 'is_bottom_signal', 'is_bc_signal'].includes(mKey)
+                            ) {
+                                seenMetrics.add(mKey);
+                                section.append(el('p', metricLabel(mKey) + ': ' + value.toFixed(2)));
+                            }
+                        }
+                    }
                     content.append(section);
                 }
                 details.append(content);

@@ -1,6 +1,187 @@
-{% extends 'base.html' %}{% from '_volume.html' import volume_block %}{% block title %}{{asset.symbol}} · Stock Tracker{% endblock %}{% block content %}<div class="heading"><a href="{{return_to}}">← {{return_label}}</a><h1>{{asset.symbol}} <button type="button" data-favorite="{{asset.symbol}}" aria-pressed="false">☆</button> <small>{{asset.name}}</small></h1><p>{{t('Actual market date','实际行情日期')}}: {{asset.actual_date or '—'}} · <span class="badge {{asset.status or 'pending'}}">{{status_label(asset.status or 'pending')}}</span>{% if target_date and target_date<expected_date %} · {{t('Historical data available; awaiting latest batch','历史数据可用，等待最新批次')}}{% endif %}</p></div>
-<section class="panel"><div class="panel-heading"><div><span class="muted">{{t('Adjusted close','复权收盘价')}}</span><h2 class="large-number">{{asset.price|price}} <small class="{{'positive' if asset.change_1d and asset.change_1d>0 else 'negative' if asset.change_1d and asset.change_1d<0 else 'neutral'}}">{{asset.change_1d|pct}}</small></h2></div>{% if batch_id %}<a href="/api/ticker/{{asset.symbol}}/prices.csv?batch={{batch_id}}">{{t('Export full price history','导出完整行情历史')}}</a>{% endif %}</div>{% if prices and prices[0].source=='synthetic_test' %}<p class="notice">{{t('SYNTHETIC TEST DATA — isolated validation only.','合成测试数据，仅供隔离验证。')}}</p>{% endif %}<p class="muted">{{t('Source','来源')}}: {{t('Synthetic fixture','合成测试样本') if prices and prices[-1].source=='synthetic_test' else prices[-1].source if prices else '—'}} · USD ·{% if prices and prices[-1].basis=='legacy_unknown' %} {{t('Legacy price basis unknown.','历史价格复权口径未知。')}}{% endif %} {{t('Split/dividend-adjusted OHLC; source volume. Missing sessions are not filled.','拆股/分红复权 OHLC，原始成交量；缺失交易日不填充。')}}</p>{% if prices %}<div id="chart-ranges" class="toolbar" aria-label="{{t('Chart range','图表区间')}}">{% for months,label in [(1,'1M'),(3,'3M'),(6,'6M'),(12,'1Y'),(0,t('All','全部'))] %}<button type="button" data-months="{{months}}" aria-pressed="false">{{label}}</button>{% endfor %}</div><p id="chart-range-status" class="muted" role="status"></p><div class="chart"><canvas id="price-chart" aria-label="{{t('Adjusted closing prices','复权收盘价走势')}}"></canvas></div><script id="chart-data" type="application/json">{{prices|tojson}}</script><script defer src="/static/js/chart.umd.min.js"></script>{% else %}<div class="empty">{{t('No verified prices yet. Await the next data update.','尚无已验证行情，等待下一次数据更新。')}}</div>{% endif %}</section>
+{% extends 'base.html' %}{% from '_volume.html' import volume_block %}{% block title %}{{asset.symbol}} · Stock Tracker{% endblock %}{% block content %}
+<div class="heading">
+  <a href="{{return_to}}">← {{return_label}}</a>
+  <h1>{{asset.symbol}} <button type="button" data-favorite="{{asset.symbol}}" aria-pressed="false">☆</button> <small>{{asset.name}}</small></h1>
+  <p>
+    {{t('Actual market date','实际行情日期')}}: {{asset.actual_date or '—'}} ·
+    <span class="badge {{asset.status or 'pending'}}">{{status_label(asset.status or 'pending')}}</span>
+    {% if asset.role=='breadth_etf' %} · <span class="badge">{{t('Sector breadth ETF','行业广度 ETF')}}</span>{% elif asset.role=='benchmark' %} · <span class="badge">{{t('Benchmark','基准指数')}}</span>{% endif %}
+    {% if asset.status=='ok' and asset.get('valid_sessions') is not none and asset.valid_sessions < 252 and asset.role=='stock' %} · <span class="badge near">{{t('New listing / short history','新上市 / 短历史')}} ({{asset.valid_sessions}}/252)</span>{% endif %}
+    {% if target_date and target_date<expected_date %} · {{t('Historical data available; awaiting latest batch','历史数据可用，等待最新批次')}}{% endif %}
+  </p>
+</div>
+
+<section class="panel">
+  <div class="panel-heading">
+    <div>
+      <span class="muted">{{t('Adjusted close','复权收盘价')}}</span>
+      <h2 class="large-number">{{asset.price|price}} <small class="{{'positive' if asset.change_1d and asset.change_1d>0 else 'negative' if asset.change_1d and asset.change_1d<0 else 'neutral'}}">{{asset.change_1d|pct}}</small></h2>
+    </div>
+    {% if batch_id %}<a href="/api/ticker/{{asset.symbol}}/prices.csv?batch={{batch_id}}">{{t('Export full price history','导出完整行情历史')}}</a>{% endif %}
+  </div>
+  {% if prices and prices[0].source=='synthetic_test' %}<p class="notice">{{t('SYNTHETIC TEST DATA — isolated validation only.','合成测试数据，仅供隔离验证。')}}</p>{% endif %}
+  <p class="muted">{{t('Source','来源')}}: {{t('Synthetic fixture','合成测试样本') if prices and prices[-1].source=='synthetic_test' else prices[-1].source if prices else '—'}} · USD ·{% if prices and prices[-1].basis=='legacy_unknown' %} {{t('Legacy price basis unknown.','历史价格复权口径未知。')}}{% endif %} {{t('Split/dividend-adjusted OHLC; source volume. Missing sessions are not filled.','拆股/分红复权 OHLC，原始成交量；缺失交易日不填充。')}}</p>
+  {% if prices %}
+  <div class="chart-controls">
+    <div id="chart-ranges" class="toolbar" aria-label="{{t('Chart range','图表区间')}}">{% for months,label in [(1,'1M'),(3,'3M'),(6,'6M'),(12,'1Y'),(0,t('All','全部'))] %}<button type="button" data-months="{{months}}" aria-pressed="false">{{label}}</button>{% endfor %}</div>
+    <div id="chart-overlays" class="toolbar" aria-label="{{t('Chart overlays','图表叠加')}}">
+      <button type="button" data-overlay="sma50" aria-pressed="true">SMA50</button>
+      <button type="button" data-overlay="sma150" aria-pressed="true">SMA150</button>
+      <button type="button" data-overlay="sma200" aria-pressed="true">SMA200</button>
+      <button type="button" data-overlay="volume" aria-pressed="true">{{t('Volume','成交量')}}</button>
+    </div>
+  </div>
+  <p id="chart-range-status" class="muted" role="status"></p>
+  <div class="chart"><canvas id="price-chart" aria-label="{{t('Adjusted closing prices','复权收盘价走势')}}"></canvas></div>
+  <script id="chart-data" type="application/json">{{prices|tojson}}</script>
+  <script defer src="/static/js/chart.umd.min.js"></script>
+  {% else %}
+  <div class="empty">{{t('No verified prices yet. Await the next data update.','尚无已验证行情，等待下一次数据更新。')}}</div>
+  {% endif %}
+</section>
+
 <section class="panel"><h2>{{t('Price / volume','量价关系')}}</h2>{{volume_block(strategies.get('technical',{}).get('metrics',{}).get('volume_price') if asset.status=='ok' else {'status':'unavailable'},t,volume_view)}}</section>
-{% if asset.role!='benchmark' %}<section class="panel"><h2>{{t('Strategy overview','策略状态摘要')}}</h2><div class="strategy-counts">{% for key,name in names.items() %}{% set r=strategies.get(key) %}<div><strong>{{name}}</strong> · {{t('Match','匹配') if r and r.status=='ok' and r.is_signal else t('Near','接近') if r and near(r,key) else t('No match','未匹配') if r and r.status=='ok' else status_label(r.status if r else 'pending')}}{% if r and r.status=='ok' %} · {{strategy_score(r,key)|number}} · {{r.passed}}/{{r.total}}{% endif %}</div>{% endfor %}</div><p class="muted">{{t('Checklist includes the provisional week. Scores are not win probabilities.','条件清单包含本周暂态；评分不代表胜率。')}}</p></section><div class="grid-two">{% for strategy,name in names.items() %}{% set r=strategies.get(strategy) %}<section class="panel"><div class="panel-heading"><h2>{{name}}</h2><span class="badge {{r.status if r else 'pending'}}">{{status_label(r.status if r else 'pending')}}</span></div>{% if r %}<p>{{t('Market date','行情日期')}}: {{r.actual_date or '—'}} · {{t('Matched','匹配') if r.is_signal else t('Not matched','未匹配') if r.status=='ok' else t('Match unknown','匹配未知')}}</p>{% if r.reason %}<p class="warning">{{t('Required inputs or history are unavailable. No confirmed signal.','必要输入或历史不足，不能确认信号。') if r.status!='ok' else t('Outside the current Stage2 candidate pool.','不在当前 Stage2 候选池内。')}}</p>{% endif %}{% if strategy=='buy_us' and r.status=='ok' %}<p>{{t('Buy pool','买入池')}}：{{t('In pool','池内') if r.metrics.in_buy_pool else t('Outside pool','未入池')}} · {{t('Reference close','参考收盘价')}} {{r.metrics.reference_price|price}}</p><details><summary>{{t('Saved BUY parameters','本批次 BUY 参数')}}</summary><dl class="measurements">{% for key,value in r.metrics.get('parameters',{}).items() %}<div><dt>{{metric_label(key)}}</dt><dd>{{value}}</dd></div>{% endfor %}</dl><p>{{r.metrics.rule_version}} · {{r.metrics.parameter_id}}</p></details>{% endif %}{% if strategy=='checklist_us' %}<p class="notice">{{t('Includes the provisional week. Scores are not win probabilities.','包含本周暂态；评分不代表胜率。')}}</p>{% endif %}<details><summary>{{t('Full conditions','完整条件')}}</summary><table class="conditions"><thead><tr><th>{{t('Condition','条件')}}</th><th>{{t('Result','结果')}}</th></tr></thead><tbody>{% for key,value in r.conditions.items() %}<tr><td>{{key}} · {{condition_names[strategy][loop.index0]}}</td><td class="{{'good' if value is sameas true else 'warning'}}">{{t('Pass','通过') if value is sameas true else t('Not met','未满足') if value is sameas false else t('Missing','缺失')}}</td></tr>{% endfor %}</tbody></table></details>{% if r.status=='ok' %}<details><summary>{{t('Saved measurements','已保存指标')}}</summary><dl class="measurements">{% for key,value in r.metrics.items() if value is number and value is not boolean and key not in ['is_stage2','is_vcp','is_bottom_signal','is_bc_signal'] %}<div><dt>{{metric_label(key)}}</dt><dd>{{value|number}}</dd></div>{% endfor %}{% for key,value in r.metrics.get('metrics',{}).items() if value is number and value is not boolean %}<div><dt>{{metric_label(key)}}</dt><dd>{{value|number}}</dd></div>{% endfor %}</dl></details>{% endif %}{% else %}<p class="muted">{{t('Awaiting first calculation','等待首次计算')}}</p>{% endif %}</section>{% endfor %}</div>
-{% endif %}{% set tech=strategies.get('technical') %}<section class="panel"><h2>{{t('Technical indicators','技术指标')}}</h2>{% if tech and tech.status=='ok' %}{% for group,values in tech.metrics.items() if values is mapping %}<details><summary>{{group_label(group)}}</summary><dl class="measurements">{% for key,value in values.items() if value is number and value is not boolean %}<div><dt>{{metric_label(key)}}</dt><dd>{{value|number}}</dd></div>{% endfor %}{% for key,value in values.get('ma_values',{}).items() %}<div><dt>{{metric_label(key)}}</dt><dd>{{value|number}}</dd></div>{% endfor %}</dl></details>{% endfor %}{% else %}<p>{{status_label(tech.status if tech else 'pending')}}</p>{% endif %}</section>{% endblock %}
+
+{% if asset.role not in ['benchmark', 'breadth_etf'] %}
+<section class="panel">
+  <h2>{{t('Strategy overview','策略状态摘要')}}</h2>
+  <div class="strategy-counts">{% for key,name in names.items() %}{% set r=strategies.get(key) %}<div><strong>{{name}}</strong> · {{t('Match','匹配') if r and r.status=='ok' and r.is_signal else t('Near','接近') if r and near(r,key) else t('No match','未匹配') if r and r.status=='ok' else status_label(r.status if r else 'pending')}}{% if r and r.status=='ok' %} · {{strategy_score(r,key)|number}} · {{r.passed}}/{{r.total}}{% endif %}</div>{% endfor %}</div>
+  <p class="muted">{{t('Checklist includes the provisional week. Scores are not win probabilities.','条件清单包含本周暂态；评分不代表胜率。')}}</p>
+</section>
+
+<div class="grid-two">
+{% for strategy,name in names.items() %}{% set r=strategies.get(strategy) %}
+<section class="panel">
+  <div class="panel-heading"><h2>{{name}}</h2><span class="badge {{r.status if r else 'pending'}}">{{status_label(r.status if r else 'pending')}}</span></div>
+  {% if r %}
+  <p>
+    {{t('Market date','行情日期')}}: {{r.actual_date or '—'}} ·
+    {{t('Matched','匹配') if r.is_signal else t('Not matched','未匹配') if r.status=='ok' else t('Match unknown','匹配未知')}}
+    {% if r.status=='ok' and strategy_score(r,strategy) is not none %} · <strong>{{strategy_score(r,strategy)|number}}</strong> ({{r.passed}}/{{r.total}}){% endif %}
+  </p>
+  {% if r.reason %}<p class="warning">{{t('Required inputs or history are unavailable. No confirmed signal.','必要输入或历史不足，不能确认信号。') if r.status!='ok' else t('Outside the current Stage2 candidate pool.','不在当前 Stage2 候选池内。')}}</p>{% endif %}
+  {% if strategy=='buy_us' and r.status=='ok' %}
+    <p>{{t('Buy pool','买入池')}}：{{t('In pool','池内') if r.metrics.get('in_buy_pool') else t('Outside pool','未入池')}} · {{t('Reference close','参考收盘价')}} {{r.metrics.get('reference_price')|price}}</p>
+  {% endif %}
+  {% if strategy=='checklist_us' %}<p class="notice">{{t('Includes the provisional week. Scores are not win probabilities.','包含本周暂态；评分不代表胜率。')}}</p>{% endif %}
+
+  {% set details_map = r.get('condition_details') or r.get('metrics',{}).get('condition_details',{}) %}
+  {% set labels_map = condition_map.get(strategy, {}) %}
+  <details open><summary>{{t('Full conditions','完整条件')}}</summary>
+    <table class="conditions">
+      <thead><tr><th>{{t('Condition','条件')}}</th><th>{{t('Detail','诊断值')}}</th><th>{{t('Result','结果')}}</th></tr></thead>
+      <tbody>
+      {% for key,value in r.get('conditions',{}).items() %}
+      <tr>
+        <td><strong>{{key}}</strong> · {{labels_map.get(key, condition_names.get(strategy,[])[loop.index0] if loop.index0 < (condition_names.get(strategy,[])|length) else key)}}</td>
+        <td class="muted">{{details_map.get(key, '—')}}</td>
+        <td class="{{'good' if value is sameas true else 'warning'}}">{{t('Pass','通过') if value is sameas true else t('Not met','未满足') if value is sameas false else t('Missing','缺失')}}</td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </details>
+
+  {% set saved_params = r.get('parameters') or r.get('metrics',{}).get('parameters') %}
+  {% if saved_params %}
+  <details><summary>{{t('Saved BUY parameters','本批次 BUY 参数') if strategy=='buy_us' else t('Saved strategy parameters','本批次策略参数')}}{% if r.get('preset') and strategy!='buy_us' %} ({{r.preset}}){% endif %}</summary>
+    <dl class="measurements">{% for key,value in saved_params.items() %}<div><dt>{{metric_label(key)}}</dt><dd>{{value}}</dd></div>{% endfor %}</dl>
+    <p class="muted">{{r.get('rule_version') or r.get('metrics',{}).get('rule_version') or '—'}} · {{r.get('parameter_id') or r.get('metrics',{}).get('parameter_id') or '—'}}</p>
+  </details>
+  {% endif %}
+
+  {% if r.status=='ok' %}
+  <details><summary>{{t('Saved measurements','已保存指标')}}</summary>
+    <dl class="measurements">
+      {% for key,value in r.metrics.items() if value is number and value is not boolean and key not in ['is_stage2','is_vcp','is_bottom_signal','is_bc_signal'] %}<div><dt>{{metric_label(key)}}</dt><dd>{{value|number}}</dd></div>{% endfor %}
+      {% for key,value in r.metrics.get('metrics',{}).items() if value is number and value is not boolean %}<div><dt>{{metric_label(key)}}</dt><dd>{{value|number}}</dd></div>{% endfor %}
+    </dl>
+  </details>
+  {% endif %}
+  {% else %}<p class="muted">{{t('Awaiting first calculation','等待首次计算')}}</p>{% endif %}
+</section>
+{% endfor %}
+</div>
+{% endif %}
+
+{% set tech=strategies.get('technical') %}
+<section class="panel">
+  <h2>{{t('Technical indicators','技术指标')}}</h2>
+  {% if tech and tech.status=='ok' %}
+    {% set ma=tech.metrics.get('moving_averages') %}
+    {% if ma %}
+    <details open><summary>{{group_label('moving_averages')}}{% if ma.get('arrangement') %} · {{ma.arrangement}}{% endif %}</summary>
+      <dl class="measurements">
+        {% if ma.get('arrangement') %}<div><dt>{{t('Arrangement','均线排列')}}</dt><dd>{{ma.arrangement}}</dd></div>{% endif %}
+        {% if ma.get('golden_cross') %}<div><dt>{{t('Cross signal','交叉信号')}}</dt><dd class="positive">{{t('SMA5/SMA20 Golden Cross','SMA5/SMA20 金叉')}}</dd></div>{% elif ma.get('death_cross') %}<div><dt>{{t('Cross signal','交叉信号')}}</dt><dd class="negative">{{t('SMA5/SMA20 Death Cross','SMA5/SMA20 死叉')}}</dd></div>{% endif %}
+        {% for key,value in ma.get('ma_values',{}).items() %}<div><dt>{{metric_label(key)}}</dt><dd>{{value|price}}{% if ma.get('position',{}).get(key) %} <small class="muted">({{t('Above','上方') if ma.position[key]=='above' else t('Below','下方')}})</small>{% endif %}</dd></div>{% endfor %}
+        {% if ma.get('ema12') is not none %}<div><dt>{{metric_label('ema12')}}</dt><dd>{{ma.ema12|price}}</dd></div>{% endif %}
+        {% if ma.get('ema26') is not none %}<div><dt>{{metric_label('ema26')}}</dt><dd>{{ma.ema26|price}}</dd></div>{% endif %}
+      </dl>
+    </details>
+    {% endif %}
+
+    {% set mom=tech.metrics.get('momentum') %}
+    {% if mom %}
+    <details open><summary>{{group_label('momentum')}}</summary>
+      <dl class="measurements">
+        {% if mom.get('rsi6') %}<div><dt>RSI(6)</dt><dd>{{mom.rsi6.get('value')|number}} <small class="muted">{{mom.rsi6.get('label','')}}</small></dd></div>{% endif %}
+        {% if mom.get('rsi14') %}<div><dt>RSI(14)</dt><dd>{{mom.rsi14.get('value')|number}} <small class="muted">{{mom.rsi14.get('label','')}}</small></dd></div>{% endif %}
+        {% if mom.get('stoch') %}<div><dt>{{t('Stochastic (K / D)','随机指标 K / D')}}</dt><dd>{{mom.stoch.get('K')|number}} / {{mom.stoch.get('D')|number}} <small class="muted">{{mom.stoch.get('label','')}}</small></dd></div>{% endif %}
+        {% if mom.get('macd') %}
+          <div><dt>MACD / Signal</dt><dd>{{mom.macd.get('line')|number}} / {{mom.macd.get('signal')|number}} <small class="muted">{{mom.macd.get('position','')}}{% if mom.macd.get('cross') and mom.macd.get('cross')!='无' %} · {{mom.macd.cross}}{% endif %}</small></dd></div>
+          <div><dt>{{t('MACD Histogram','MACD 柱状图')}}</dt><dd>{{mom.macd.get('histogram')|number}} <small class="muted">{{mom.macd.get('direction','')}}{% if mom.macd.get('expanding') %} · {{t('Expanding','放大')}}{% endif %}</small></dd></div>
+        {% endif %}
+        {% if mom.get('adx') %}<div><dt>ADX (DI+ / DI−)</dt><dd>{{mom.adx.get('ADX')|number}} ({{mom.adx.get('DI_Plus')|number}} / {{mom.adx.get('DI_Minus')|number}}) <small class="muted">{{mom.adx.get('strength','')}} · {{mom.adx.get('direction','')}}</small></dd></div>{% endif %}
+        {% if mom.get('hv30') is not none %}<div><dt>{{metric_label('hv30')}}</dt><dd>{{mom.hv30|number}}%</dd></div>{% endif %}
+      </dl>
+    </details>
+    {% endif %}
+
+    {% set sr=tech.metrics.get('support_resistance') %}
+    {% if sr %}
+    <details open><summary>{{group_label('support_resistance')}}</summary>
+      <dl class="measurements">
+        {% if sr.get('bollinger') %}
+          <div><dt>{{t('Bollinger Bands (Upper / Mid / Lower)','布林带（上 / 中 / 下轨）')}}</dt><dd>{{sr.bollinger.get('upper')|price}} / {{sr.bollinger.get('mid')|price}} / {{sr.bollinger.get('lower')|price}}</dd></div>
+          <div><dt>{{t('Bollinger Width & Position','布林带宽与位置')}}</dt><dd>{{sr.bollinger.get('width_pct')|number}}% <small class="muted">{{sr.bollinger.get('position','')}}</small></dd></div>
+        {% endif %}
+        <div><dt>{{metric_label('vwap20')}}</dt><dd>{{sr.get('vwap20')|price}} <small class="muted">{{sr.get('vwap_signal','')}}</small></dd></div>
+        {% if sr.get('52week') %}
+          <div><dt>{{t('52-Week High / Low (252D)','52周高 / 低（近252交易日）')}}</dt><dd>{{sr['52week'].get('high')|price}} ({{sr['52week'].get('pct_from_high')|pct}}) · {{sr['52week'].get('low')|price}} ({{sr['52week'].get('pct_from_low')|pct}})</dd></div>
+        {% endif %}
+        {% if sr.get('stat_levels') %}
+          <div><dt>{{t('30D Statistical Bands (±1σ / ±2σ)','30日统计区间（±1σ / ±2σ）')}}</dt><dd>{{sr.stat_levels.get('-2σ')|price}} / {{sr.stat_levels.get('-1σ')|price}} — {{sr.stat_levels.get('+1σ')|price}} / {{sr.stat_levels.get('+2σ')|price}}</dd></div>
+        {% endif %}
+        {% if sr.get('key_supports') %}<div><dt>{{t('Key Supports','关键支撑位')}}</dt><dd>{% for p in sr.key_supports %}{{p|price}}{% if not loop.last %}, {% endif %}{% endfor %}</dd></div>{% endif %}
+        {% if sr.get('key_resistances') %}<div><dt>{{t('Key Resistances','关键阻力位')}}</dt><dd>{% for p in sr.key_resistances %}{{p|price}}{% if not loop.last %}, {% endif %}{% endfor %}</dd></div>{% endif %}
+      </dl>
+    </details>
+    {% endif %}
+
+    {% set fib=tech.metrics.get('fibonacci') %}
+    {% if fib %}
+    <details><summary>{{group_label('fibonacci')}}{% if fib.get('trend_direction') %} · {{fib.trend_direction}}{% endif %}</summary>
+      <dl class="measurements">
+        {% if fib.get('swing_high') %}<div><dt>{{t('Swing High','波段高点')}}</dt><dd>{{fib.swing_high.get('price')|price}} <small class="muted">({{fib.swing_high.get('date','')}})</small></dd></div>{% endif %}
+        {% if fib.get('swing_low') %}<div><dt>{{t('Swing Low','波段低点')}}</dt><dd>{{fib.swing_low.get('price')|price}} <small class="muted">({{fib.swing_low.get('date','')}})</small></dd></div>{% endif %}
+        {% if fib.get('current_zone') %}<div><dt>{{t('Current Zone','当前区间')}}</dt><dd>{{t('Support','支撑')}} {{fib.current_zone.get('support','—')}} · {{t('Resistance','阻力')}} {{fib.current_zone.get('resistance','—')}}</dd></div>{% endif %}
+      </dl>
+      {% if fib.get('retracement_levels') %}
+      <table class="conditions">
+        <thead><tr><th>{{t('Retracement','回调位')}}</th><th>{{t('Price','价格')}}</th><th>{{t('Distance','距当前')}}</th><th>{{t('Role','角色')}}</th></tr></thead>
+        <tbody>{% for ratio,info in fib.retracement_levels.items() %}<tr><td>{{ratio}}</td><td>{{info.get('price')|price}}</td><td>{{info.get('distance_pct')|pct}}</td><td class="muted">{{info.get('role','')}}</td></tr>{% endfor %}</tbody>
+      </table>
+      {% endif %}
+      {% if fib.get('extension_targets') %}
+      <table class="conditions">
+        <thead><tr><th>{{t('Extension Target','延伸目标')}}</th><th>{{t('Price','价格')}}</th><th>{{t('Upside','潜在空间')}}</th></tr></thead>
+        <tbody>{% for ratio,info in fib.extension_targets.items() %}<tr><td>{{ratio}}</td><td>{{info.get('price')|price}}</td><td class="positive">{{info.get('upside_pct')|pct}}</td></tr>{% endfor %}</tbody>
+      </table>
+      {% endif %}
+    </details>
+    {% endif %}
+  {% else %}<p>{{status_label(tech.status if tech else 'pending')}}</p>{% endif %}
+</section>
+{% endblock %}
 

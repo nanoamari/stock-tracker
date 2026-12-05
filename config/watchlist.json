@@ -1,0 +1,199 @@
+{
+  "version": 2,
+  "benchmarks": [
+    {
+      "symbol": "SPY",
+      "yf_ticker": "SPY",
+      "name": "S&P 500 ETF",
+      "sector": "Market Index"
+    },
+    {
+      "symbol": "QQQ",
+      "yf_ticker": "QQQ",
+      "name": "Nasdaq 100 ETF",
+      "sector": "Market Index"
+    },
+    {
+      "symbol": "IWM",
+      "yf_ticker": "IWM",
+      "name": "Russell 2000 ETF",
+      "sector": "Market Index"
+    },
+    {
+      "symbol": "VIX",
+      "yf_ticker": "^VIX",
+      "name": "CBOE Volatility Index",
+      "sector": "Market Index"
+    }
+  ],
+  "breadth_etfs": [
+    {
+      "symbol": "RSP",
+      "yf_ticker": "RSP",
+      "name": "S&P 500 Equal Weight ETF",
+      "sector": "Equal Weight",
+      "sector_zh": "标普等权",
+      "role": "equal_weight"
+    },
+    {
+      "symbol": "XLK",
+      "yf_ticker": "XLK",
+      "name": "Technology Select Sector SPDR",
+      "sector": "Technology",
+      "sector_zh": "科技",
+      "role": "sector"
+    },
+    {
+      "symbol": "XLF",
+      "yf_ticker": "XLF",
+      "name": "Financial Select Sector SPDR",
+      "sector": "Financials",
+      "sector_zh": "金融",
+      "role": "sector"
+    },
+    {
+      "symbol": "XLV",
+      "yf_ticker": "XLV",
+      "name": "Health Care Select Sector SPDR",
+      "sector": "Health Care",
+      "sector_zh": "医疗",
+      "role": "sector"
+    },
+    {
+      "symbol": "XLY",
+      "yf_ticker": "XLY",
+      "name": "Consumer Discretionary Select Sector SPDR",
+      "sector": "Consumer Discretionary",
+      "sector_zh": "可选消费",
+      "role": "sector"
+    },
+    {
+      "symbol": "XLP",
+      "yf_ticker": "XLP",
+      "name": "Consumer Staples Select Sector SPDR",
+      "sector": "Consumer Staples",
+      "sector_zh": "必需消费",
+      "role": "sector"
+    },
+    {
+      "symbol": "XLE",
+      "yf_ticker": "XLE",
+      "name": "Energy Select Sector SPDR",
+      "sector": "Energy",
+      "sector_zh": "能源",
+      "role": "sector"
+    },
+    {
+      "symbol": "XLI",
+      "yf_ticker": "XLI",
+      "name": "Industrial Select Sector SPDR",
+      "sector": "Industrials",
+      "sector_zh": "工业",
+      "role": "sector"
+    },
+    {
+      "symbol": "XLB",
+      "yf_ticker": "XLB",
+      "name": "Materials Select Sector SPDR",
+      "sector": "Materials",
+      "sector_zh": "原材料",
+      "role": "sector"
+    },
+    {
+      "symbol": "XLU",
+      "yf_ticker": "XLU",
+      "name": "Utilities Select Sector SPDR",
+      "sector": "Utilities",
+      "sector_zh": "公用事业",
+      "role": "sector"
+    },
+    {
+      "symbol": "XLRE",
+      "yf_ticker": "XLRE",
+      "name": "Real Estate Select Sector SPDR",
+      "sector": "Real Estate",
+      "sector_zh": "房地产",
+      "role": "sector"
+    },
+    {
+      "symbol": "XLC",
+      "yf_ticker": "XLC",
+      "name": "Communication Services Select Sector SPDR",
+      "sector": "Communication Services",
+      "sector_zh": "通信服务",
+      "role": "sector"
+    }
+  ],
+  "stocks": [
+    {"symbol": "NVDA",  "name": "Nvidia",                    "sector": "Semiconductors",            "group": "Semiconductors", "enabled": true, "notify": true},
+    {"symbol": "AMD",   "name": "Advanced Micro Devices",    "sector": "Semiconductors",            "group": "Semiconductors", "enabled": true, "notify": true},
+    {"symbol": "AVGO",  "name": "Broadcom",                  "sector": "Semiconductors",            "group": "Semiconductors", "enabled": true, "notify": true},
+    {"symbol": "INTC",  "name": "Intel",                     "sector": "Semiconductors",            "group": "Semiconductors", "enabled": true, "notify": true},
+    {"symbol": "SKHY",  "name": "SK Hynix",                  "sector": "Semiconductors",            "group": "Semiconductors", "enabled": true, "notify": true},
+    {"symbol": "MU",    "name": "Micron Technology",         "sector": "Semiconductors",            "group": "Semiconductors", "enabled": true, "notify": true},
+    {"symbol": "MRVL",  "name": "Marvell Technology",        "sector": "Semiconductors",            "group": "Semiconductors", "enabled": true, "notify": true},
+    {"symbol": "ARM",   "name": "Arm Holdings",              "sector": "Semiconductors",            "group": "Semiconductors", "enabled": true, "notify": true},
+    {"symbol": "WOLF",  "name": "Wolfspeed",                 "sector": "Semiconductors",            "group": "Semiconductors", "enabled": true, "notify": true},
+    {"symbol": "NVTS",  "name": "Navitas Semiconductor",     "sector": "Semiconductors",            "group": "Semiconductors", "enabled": true, "notify": true},
+    {"symbol": "AEHR",  "name": "Aehr Test Systems",         "sector": "Semiconductors",            "group": "Semiconductors", "enabled": true, "notify": true},
+    {"symbol": "CRDO",  "name": "CREDO Technology",          "sector": "Semiconductors",            "group": "Semiconductors", "enabled": true, "notify": true},
+    {"symbol": "CRWV",  "name": "CoreWeave",                 "sector": "AI Infrastructure",         "group": "AI & Cloud",     "enabled": true, "notify": true},
+    {"symbol": "NBIS",  "name": "Nebius Group",              "sector": "AI Infrastructure",         "group": "AI & Cloud",     "enabled": true, "notify": true},
+    {"symbol": "PLTR",  "name": "Palantir",                  "sector": "Software",                  "group": "AI & Cloud",     "enabled": true, "notify": true},
+    {"symbol": "MSFT",  "name": "Microsoft",                 "sector": "Software",                  "group": "Big Tech",       "enabled": true, "notify": true},
+    {"symbol": "META",  "name": "Meta Platforms",            "sector": "Social Media",              "group": "Big Tech",       "enabled": true, "notify": true},
+    {"symbol": "GOOGL", "name": "Alphabet (Class A)",        "sector": "Internet",                  "group": "Big Tech",       "enabled": true, "notify": true},
+    {"symbol": "GOOG",  "name": "Alphabet (Class C)",        "sector": "Internet",                  "group": "Big Tech",       "enabled": true, "notify": true},
+    {"symbol": "AAPL",  "name": "Apple",                     "sector": "Technology",                "group": "Big Tech",       "enabled": true, "notify": true},
+    {"symbol": "AMZN",  "name": "Amazon",                    "sector": "E-Commerce",                "group": "Big Tech",       "enabled": true, "notify": true},
+    {"symbol": "TSLA",  "name": "Tesla",                     "sector": "Automotive",                "group": "Big Tech",       "enabled": true, "notify": true},
+    {"symbol": "NFLX",  "name": "Netflix",                   "sector": "Streaming",                 "group": "Big Tech",       "enabled": true, "notify": true},
+    {"symbol": "ORCL",  "name": "Oracle",                    "sector": "Software",                  "group": "AI & Cloud",     "enabled": true, "notify": true},
+    {"symbol": "NOK",   "name": "Nokia Oyj",                 "sector": "Network Infrastructure",    "group": "Hardware",       "enabled": true, "notify": true},
+    {"symbol": "AAOI",  "name": "Applied Optoelectronics",   "sector": "Fiber Optics",              "group": "Hardware",       "enabled": true, "notify": true},
+    {"symbol": "GLW",   "name": "Corning Incorporated",      "sector": "Electronics Manufacturing", "group": "Hardware",       "enabled": true, "notify": true},
+    {"symbol": "CLS",   "name": "Celestica",                 "sector": "Electronics Manufacturing", "group": "Hardware",       "enabled": true, "notify": true},
+    {"symbol": "BWXT",  "name": "BWX Technologies",          "sector": "Nuclear & Defense",         "group": "Energy & Power", "enabled": true, "notify": true},
+    {"symbol": "OKLO",  "name": "Oklo Inc.",                 "sector": "Nuclear Energy",            "group": "Energy & Power", "enabled": true, "notify": true},
+    {"symbol": "BE",    "name": "Bloom Energy",              "sector": "Clean Energy",              "group": "Energy & Power", "enabled": true, "notify": true},
+    {"symbol": "SLB",   "name": "Schlumberger",              "sector": "Energy Services",           "group": "Energy & Power", "enabled": true, "notify": true},
+    {"symbol": "USO",   "name": "United States Oil Fund",    "sector": "Commodity ETF",             "group": "Commodities",    "enabled": true, "notify": true},
+    {"symbol": "GDX",   "name": "VanEck Gold Miners ETF",    "sector": "Gold Miners ETF",           "group": "Commodities",    "enabled": true, "notify": true},
+    {"symbol": "SLV",   "name": "iShares Silver Trust",      "sector": "Silver ETF",                "group": "Commodities",    "enabled": true, "notify": true},
+    {"symbol": "MOS",   "name": "The Mosaic Company",        "sector": "Materials",                 "group": "Commodities",    "enabled": true, "notify": true},
+    {"symbol": "IONQ",  "name": "IonQ Inc.",                 "sector": "Quantum Computing",         "group": "Frontier Tech",  "enabled": true, "notify": true},
+    {"symbol": "SPCX",  "name": "SPAC and New Issue ETF",    "sector": "Thematic ETF",              "group": "Frontier Tech",  "enabled": true, "notify": true},
+    {"symbol": "CBRS",  "name": "CBRS",                      "sector": "Other",                     "group": "Frontier Tech",  "enabled": true, "notify": true},
+    {"symbol": "TEM",   "name": "Tempus AI",                 "sector": "Healthcare Tech",           "group": "Healthcare",     "enabled": true, "notify": true},
+    {"symbol": "MRNA",  "name": "Moderna",                   "sector": "Biotech",                   "group": "Healthcare",     "enabled": true, "notify": true},
+    {"symbol": "ISRG",  "name": "Intuitive Surgical",        "sector": "Medical Devices",           "group": "Healthcare",     "enabled": true, "notify": true},
+    {"symbol": "LLY",   "name": "Eli Lilly",                 "sector": "Pharmaceuticals",           "group": "Healthcare",     "enabled": true, "notify": true},
+    {"symbol": "TEVA",  "name": "Teva Pharmaceutical",       "sector": "Pharmaceuticals",           "group": "Healthcare",     "enabled": true, "notify": true},
+    {"symbol": "AVAV",  "name": "AeroVironment",             "sector": "Defense",                   "group": "Defense & Space","enabled": true, "notify": true},
+    {"symbol": "RCAT",  "name": "Red Cat Holdings",          "sector": "Defense Drones",            "group": "Defense & Space","enabled": true, "notify": true},
+    {"symbol": "KTOS",  "name": "Kratos Defense",            "sector": "Defense",                   "group": "Defense & Space","enabled": true, "notify": true},
+    {"symbol": "RDW",   "name": "Redwire",                   "sector": "Space",                     "group": "Defense & Space","enabled": true, "notify": true},
+    {"symbol": "PL",    "name": "Planet Labs",               "sector": "Space",                     "group": "Defense & Space","enabled": true, "notify": true},
+    {"symbol": "BKSY",  "name": "BlackSky Technology",       "sector": "Space",                     "group": "Defense & Space","enabled": true, "notify": true},
+    {"symbol": "SPIR",  "name": "Spire Global",              "sector": "Space",                     "group": "Defense & Space","enabled": true, "notify": true},
+    {"symbol": "ZETA",  "name": "Zeta Global",               "sector": "Marketing Tech",            "group": "Growth",         "enabled": true, "notify": true},
+    {"symbol": "RBLX",  "name": "Roblox",                    "sector": "Gaming",                    "group": "Growth",         "enabled": true, "notify": true},
+    {"symbol": "LMND",  "name": "Lemonade",                  "sector": "Insurtech",                 "group": "Growth",         "enabled": true, "notify": true},
+    {"symbol": "EWY",   "name": "iShares MSCI South Korea ETF", "sector": "International ETF",      "group": "ETFs",           "enabled": true, "notify": true}
+  ],
+  "notification": {
+    "enabled": true,
+    "profile": "owner",
+    "channel": "trading",
+    "auto_send_after_publish": true,
+    "mode": "compact",
+    "strategies": [
+      "stage2_us",
+      "contraction_us",
+      "bottom_fisher_us",
+      "checklist_us",
+      "buy_us"
+    ],
+    "include_all_watchlist_table": true
+  }
+}

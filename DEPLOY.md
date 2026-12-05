@@ -1,6 +1,68 @@
 # 部署、升级与回滚
 
-## 量价通知版本升级
+## v2 架构升级指南（方案 A 行业广度 + 统一配置 + 可插拔策略引擎 + 容器自动推送）
+
+本版本为**完全无损增量升级**（新增 `migrations/009_v2_refactor.sql` 加法迁移，不删除、不改写已有 `price_revisions` / `stock_prices` / `publications` / `deliveries` 历史数据）。
+
+### 核心变化
+1. **市场广度切换为方案 A（`BREADTH_MODE=sector_etf`, `INDEX_UNIVERSE_ENABLED=false`）**：停止拉取 518 只 S&P 500 ∪ Nasdaq-100 成分股，改用 11 只标普行业 ETF（`XLK`/`XLF`/`XLV`/`XLY`/`XLP`/`XLE`/`XLI`/`XLB`/`XLU`/`XLRE`/`XLC`）+ 等权标普（`RSP`）+ 4 个基准指数（`SPY`/`QQQ`/`IWM`/`VIX`）。每日采集总量由 ~550 只降至 ~71 只，大幅降低 Yahoo 429 限流风险。
+2. **单一数据源名单与配置挂载**：`config/watchlist.json` 统一管理基准、广度 ETF、个人关注股（默认网页端可见 `is_public=1`，已含新股 `SKHY`，剔除 `SIVE.ST`）及通知设置；`config/strategies.json` 统一配置 5 个可插拔策略的启用开关、档位（`strict` / `balanced` / `relaxed`）与阈值参数。`docker-compose.yml` 已挂载 `./config:/app/config:ro`，后续增删股票或调参**无需重新构建镜像**。
+3. **收盘后定时更新与自动推送**：默认 `UPDATE_TIME=18:30`（美东交易日周一至周五收盘后更新，修复此前周五收盘延迟到周一的问题）；`scheduler` 容器默认开启 `AUTO_NOTIFY_ENABLED=true`，在当日批次发布完成后自动通过 `notification-hub` 推送新版简报（若超 `NOTIFY_TIME=20:30` 尚未发布则发延迟提醒，**不阻断**后续正式简报补发）。
+4. **历史数据离线体检与限额补全**：新增 `audit-prices`（0 网络请求）与 `backfill-prices`（限额定向回补 + 自动标记停牌空洞 `known_market_gaps` 与新股 IPO 日期 `ipo_date_verified`）。
+
+### VPS Docker 无损升级 5 步 SOP
+
+在宿主机仓库根目录执行（请保持原有 Compose project 名称与卷映射，不要更换数据目录）：
+
+```sh
+# 1. 拉取最新代码并停止后台写入进程（避免备份期间写入）
+git pull
+docker compose stop scheduler worker
+
+# 2. 对现有 SQLite 数据库执行一致性备份（保留完整历史行情与投递记录）
+docker compose run --rm web python -m lib.cli backup /app/data/stock_tracker.pre_v2.db
+
+# 3. 重建镜像，执行加法迁移 009 + 同步 config/watchlist.json + 离线体检历史行情
+docker compose build
+docker compose run --rm web python -m lib.cli init
+docker compose run --rm web python -m lib.cli sync-watchlist
+docker compose run --rm web python -m lib.cli audit-prices
+
+# 4. 启动三容器（web / worker / scheduler），并用现存行情重算新策略（0 次 Yahoo 请求、不发通知）
+docker compose up -d
+docker compose exec web python -m lib.cli strategies
+docker compose exec web python -m lib.cli recalculate
+
+# 5. 干跑预览新版 Telegram 简报并检查异常缺口（按需小批量补全）
+docker compose exec web python -m scripts.send_daily_report --dry-run
+# 如 audit-prices 发现个别缺口或未拉取过的新 ETF/新股，按需执行：
+docker compose exec web python -m lib.cli backfill-prices --budget 15
+```
+
+> 若此前在宿主机额外配置过旧的 `systemd` timer 或 `cron` 发送日报，开启 `AUTO_NOTIFY_ENABLED=true` 后请停用宿主机旧定时任务（或将 `AUTO_NOTIFY_ENABLED=false` 保持由宿主机 timer 调度），避免双重触发。
+
+### 日常维护与调参工作流
+
+- **增删关注股票**：编辑宿主机 `config/watchlist.json`，执行：
+  ```sh
+  docker compose exec web python -m lib.cli sync-watchlist
+  docker compose exec web python -m lib.cli update
+  ```
+  移除股票只会软停用（`enabled=0`），永久保留其历史价格；网页端点击「管理收藏 → 同步服务端关注名单」即可一键同步到浏览器。
+- **策略调参 / 切换严格度档位**：编辑宿主机 `config/strategies.json`（修改 `enabled`、`preset` 或 `params`），执行：
+  ```sh
+  docker compose exec web python -m lib.cli strategies      # 校验配置与参数指纹
+  docker compose exec web python -m lib.cli recalculate     # 零网络请求重算当前批次并刷新网页
+  ```
+- **手动推送或补发指定交易日简报**：
+  ```sh
+  docker compose exec web python -m lib.cli send-digest --dry-run
+  docker compose exec web python -m lib.cli send-digest --date YYYY-MM-DD --manual-reissue
+  ```
+
+---
+
+## 量价通知版本升级（历史记录）
 
 本次量价和通知改造无数据库 schema 迁移。沿用现有真实数据库、Docker卷、私有环境与通知渠道；先记录旧提交/镜像、备份数据库及部署配置，再构建新镜像并更新 web/worker/scheduler。不要在行情任务运行中替换镜像。独立日报 timer 使用更新后的同一 worker 镜像，保留原触发时间和防重记录。
 

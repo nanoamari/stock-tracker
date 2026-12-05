@@ -11,7 +11,7 @@
         if (!value || typeof value !== 'object' || Array.isArray(value) ||
             Object.keys(value).sort().join(',') !== 'symbols,version' || value.version !== 1 ||
             !Array.isArray(value.symbols) || value.symbols.length > 100 ||
-            value.symbols.some(s => typeof s !== 'string' || s.length > 15 || !/^[A-Z^][A-Z0-9.^-]{0,14}$/.test(s.trim().toUpperCase()))) {
+            value.symbols.some(s => typeof s !== 'string' || s.length > 15 || !/^[A-Z0-9^][A-Z0-9.^-]{0,14}$/.test(s.trim().toUpperCase()))) {
             throw Error('format');
         }
         const unique = [...new Set(value.symbols.map(normalize))];

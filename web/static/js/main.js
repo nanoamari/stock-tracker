@@ -11,6 +11,7 @@ document.addEventListener('DOMContentLoaded', () => {
         editing = false,
         restored = false;
     const query = new URLSearchParams(location.search);
+    let sortOrder = ['asc', 'desc'].includes(query.get('order')) ? query.get('order') : '';
     let preset = query.get('columns') || (matchMedia('(max-width:700px)').matches ? 'market' : 'strategy');
     if (!['market', 'strategy'].includes(preset)) preset = 'market';
     const toast = (message) => {
@@ -96,6 +97,7 @@ document.addEventListener('DOMContentLoaded', () => {
         params.set('lang', document.documentElement.lang);
         params.set('page', page);
         params.set('columns', preset);
+        if (sortOrder) params.set('order', sortOrder);
         if (guest.dataset.batch !== 'none') params.set('batch', guest.dataset.batch);
         if (document.querySelector('#report-all')?.checked) params.set('all', '1');
         history.replaceState(null, '', location.pathname + '?' + params);
@@ -120,6 +122,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 preset,
                 edit: editing && canEdit(),
                 sort: form.elements.sort.value,
+                order: sortOrder,
                 strategy: form.elements.strategy.value,
                 report: guest.dataset.view === 'report',
             }),
@@ -186,6 +189,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const params = new URLSearchParams(new FormData(form));
         params.set('batch', guest.dataset.batch);
         params.set('page', page);
+        if (sortOrder) params.set('order', sortOrder);
         if (!all()) params.set('symbols', F.get().join(','));
         if (guest.dataset.report) params.set('report_id', guest.dataset.report);
         const list = document.querySelector('#guest-results'),
@@ -308,7 +312,8 @@ document.addEventListener('DOMContentLoaded', () => {
             page = 1;
             load();
         });
-        form.addEventListener('change', () => {
+        form.addEventListener('change', (e) => {
+            if (e.target.name === 'sort') sortOrder = '';
             page = 1;
             load();
         });
@@ -341,6 +346,16 @@ document.addEventListener('DOMContentLoaded', () => {
             }
             const sort = event.target.closest('[data-sort]');
             if (sort) {
+                const sameCol =
+                    form.elements.sort.value === sort.dataset.sort &&
+                    (!sort.dataset.strategy || form.elements.strategy.value === sort.dataset.strategy);
+                const defaultDir = sort.dataset.sort === 'symbol' ? 'asc' : 'desc';
+                if (sameCol) {
+                    const currentDir = sortOrder || defaultDir;
+                    sortOrder = currentDir === 'asc' ? 'desc' : 'asc';
+                } else {
+                    sortOrder = defaultDir;
+                }
                 form.elements.sort.value = sort.dataset.sort;
                 if (sort.dataset.strategy) form.elements.strategy.value = sort.dataset.strategy;
                 page = 1;
@@ -350,6 +365,28 @@ document.addEventListener('DOMContentLoaded', () => {
             if (next) {
                 page = (cached?.page || page) + Number(next.dataset.pageDelta);
                 load();
+            }
+        });
+        document.querySelector('#favorites-sync')?.addEventListener('click', async () => {
+            try {
+                const data = await request('/api/watchlist/defaults');
+                if (!Array.isArray(data.symbols) || !data.symbols.length) {
+                    toast(t('Server watchlist is empty.', '服务端关注名单为空。'));
+                    return;
+                }
+                if (
+                    confirm(
+                        t(
+                            `Replace current browser favorites with ${data.symbols.length} server watchlist symbols?`,
+                            `将使用服务端配置的 ${data.symbols.length} 只关注股票覆盖当前浏览器收藏，是否继续？`,
+                        ),
+                    )
+                ) {
+                    F.replace(data.symbols);
+                    toast(t(`Synced ${data.symbols.length} symbols.`, `已同步 ${data.symbols.length} 只关注股票。`));
+                }
+            } catch {
+                toast(t('Failed to fetch server watchlist.', '获取服务端关注名单失败。'));
             }
         });
         document
@@ -446,6 +483,26 @@ document.addEventListener('DOMContentLoaded', () => {
     const chart = document.querySelector('#price-chart');
     if (chart && window.Chart) {
         const rows = JSON.parse(document.querySelector('#chart-data').textContent);
+        const computeSMA = (allRows, period) => {
+            const out = new Array(allRows.length).fill(null);
+            let sum = 0;
+            const win = [];
+            for (let i = 0; i < allRows.length; i++) {
+                const v = allRows[i].quality === 'valid' && Number.isFinite(allRows[i].close) ? allRows[i].close : null;
+                if (v === null) continue;
+                win.push(v);
+                sum += v;
+                if (win.length > period) sum -= win.shift();
+                if (win.length === period) out[i] = Number((sum / period).toFixed(2));
+            }
+            return out;
+        };
+        const enriched = rows.map((r, i) => ({ ...r, _idx: i }));
+        const sma50All = computeSMA(rows, 50);
+        const sma150All = computeSMA(rows, 150);
+        const sma200All = computeSMA(rows, 200);
+        const overlays = { sma50: true, sma150: true, sma200: true, volume: true };
+
         const instance = new Chart(chart, {
             type: 'line',
             data: {
@@ -455,11 +512,56 @@ document.addEventListener('DOMContentLoaded', () => {
                         label: t('Adjusted close', '复权收盘价'),
                         data: [],
                         borderColor: '#25627b',
-                        backgroundColor: '#25627b12',
+                        backgroundColor: '#25627b14',
                         fill: true,
                         pointRadius: 0,
                         borderWidth: 2,
                         spanGaps: false,
+                        yAxisID: 'y',
+                        order: 1,
+                    },
+                    {
+                        label: 'SMA50',
+                        data: [],
+                        borderColor: '#d97706',
+                        borderWidth: 1.4,
+                        pointRadius: 0,
+                        fill: false,
+                        spanGaps: true,
+                        yAxisID: 'y',
+                        order: 2,
+                    },
+                    {
+                        label: 'SMA150',
+                        data: [],
+                        borderColor: '#7c3aed',
+                        borderWidth: 1.3,
+                        borderDash: [4, 3],
+                        pointRadius: 0,
+                        fill: false,
+                        spanGaps: true,
+                        yAxisID: 'y',
+                        order: 3,
+                    },
+                    {
+                        label: 'SMA200',
+                        data: [],
+                        borderColor: '#c2410c',
+                        borderWidth: 1.5,
+                        pointRadius: 0,
+                        fill: false,
+                        spanGaps: true,
+                        yAxisID: 'y',
+                        order: 4,
+                    },
+                    {
+                        type: 'bar',
+                        label: t('Volume', '成交量'),
+                        data: [],
+                        backgroundColor: [],
+                        borderWidth: 0,
+                        yAxisID: 'yVol',
+                        order: 5,
                     },
                 ],
             },
@@ -467,15 +569,48 @@ document.addEventListener('DOMContentLoaded', () => {
                 responsive: true,
                 maintainAspectRatio: false,
                 animation: false,
-                plugins: { legend: { display: false } },
-                scales: { x: { ticks: { maxTicksLimit: 6 } }, y: { ticks: { color: '#657176' } } },
+                interaction: { mode: 'index', intersect: false },
+                plugins: {
+                    legend: { display: true, position: 'top', labels: { boxWidth: 12, font: { size: 11 } } },
+                },
+                scales: {
+                    x: { ticks: { maxTicksLimit: 6 } },
+                    y: { position: 'left', ticks: { color: '#657176' } },
+                    yVol: {
+                        position: 'right',
+                        display: false,
+                        beginAtZero: true,
+                        grid: { drawOnChartArea: false },
+                    },
+                },
             },
         });
+        function applyOverlays() {
+            instance.data.datasets[1].hidden = !overlays.sma50;
+            instance.data.datasets[2].hidden = !overlays.sma150;
+            instance.data.datasets[3].hidden = !overlays.sma200;
+            instance.data.datasets[4].hidden = !overlays.volume;
+            instance.update();
+            document.querySelectorAll('[data-overlay]').forEach((b) => {
+                b.setAttribute('aria-pressed', String(Boolean(overlays[b.dataset.overlay])));
+            });
+        }
         function range(months) {
-            const { selected, limited } = StockTable.historyWindow(rows, months);
+            const { selected, limited } = StockTable.historyWindow(enriched, months);
             instance.data.labels = selected.map((r) => r.date);
             instance.data.datasets[0].data = selected.map((r) => (r.quality === 'valid' ? r.close : null));
-            instance.update();
+            instance.data.datasets[1].data = selected.map((r) => sma50All[r._idx]);
+            instance.data.datasets[2].data = selected.map((r) => sma150All[r._idx]);
+            instance.data.datasets[3].data = selected.map((r) => sma200All[r._idx]);
+            const vols = selected.map((r) => (r.quality === 'valid' && Number.isFinite(r.volume) ? r.volume : 0));
+            const maxVol = Math.max(1, ...vols);
+            instance.options.scales.yVol.max = maxVol * 4.5;
+            instance.data.datasets[4].data = vols;
+            instance.data.datasets[4].backgroundColor = selected.map((r, i) => {
+                const prev = i > 0 ? selected[i - 1].close : r.open;
+                return r.close >= (prev ?? r.close) ? 'rgba(52, 114, 88, 0.28)' : 'rgba(162, 73, 67, 0.28)';
+            });
+            applyOverlays();
             document.querySelector('#chart-range-status').textContent = selected.length
                 ? `${selected[0].date} — ${selected.at(-1).date} · ${selected.length} ${t('saved sessions', '个已保存交易日')}` +
                   (limited ? ' · ' + t('Limited history', '历史不足，仅展示已保存数据') : '')
@@ -488,6 +623,12 @@ document.addEventListener('DOMContentLoaded', () => {
             const b = e.target.closest('[data-months]');
             if (b) range(Number(b.dataset.months));
         });
-        range(0);
+        document.querySelector('#chart-overlays')?.addEventListener('click', (e) => {
+            const b = e.target.closest('[data-overlay]');
+            if (!b) return;
+            overlays[b.dataset.overlay] = !overlays[b.dataset.overlay];
+            applyOverlays();
+        });
+        range(6);
     }
 });

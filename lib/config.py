@@ -131,6 +131,151 @@ def get_benchmark(config: Optional[Dict] = None) -> str:
 
 
 # ============================================================
+# Unified v2 Watchlist Configuration (config/watchlist.json)
+# ============================================================
+def load_watchlist_config(config_path: Optional[Path] = None) -> Dict[str, Any]:
+    """Load and validate the single-source config/watchlist.json."""
+    from lib.settings import settings
+    from lib.universe import yahoo_symbol
+
+    path = Path(config_path) if config_path else settings().watchlist_config
+    data = json.loads(path.read_text(encoding='utf-8'))
+    if not isinstance(data, dict) or data.get('version') != 2:
+        raise ValueError('watchlist.json must be a version 2 JSON object')
+    for section in ('benchmarks', 'breadth_etfs', 'stocks'):
+        if not isinstance(data.get(section), list):
+            raise ValueError(f'watchlist.json missing list field: {section}')
+    # Normalize symbols and reject duplicates within a section.
+    for section in ('benchmarks', 'breadth_etfs', 'stocks'):
+        seen = set()
+        cleaned = []
+        for item in data[section]:
+            if not isinstance(item, dict) or not item.get('symbol'):
+                raise ValueError(f'Invalid entry in watchlist.json[{section}]')
+            sym = yahoo_symbol(item['symbol'])
+            if sym in seen:
+                continue
+            seen.add(sym)
+            entry = dict(item)
+            entry['symbol'] = sym
+            entry['yf_ticker'] = yahoo_symbol(item.get('yf_ticker') or sym)
+            entry.setdefault('name', sym)
+            entry.setdefault('sector', '')
+            cleaned.append(entry)
+        data[section] = cleaned
+    return data
+
+
+def get_breadth_etfs(config_path: Optional[Path] = None) -> List[Dict[str, Any]]:
+    """Return configured Plan A breadth ETF definitions."""
+    from lib.settings import settings
+    path = Path(config_path) if config_path else settings().watchlist_config
+    if not path.is_file():
+        return []
+    return load_watchlist_config(path).get('breadth_etfs', [])
+
+
+def get_notification_config(config_path: Optional[Path] = None) -> Dict[str, Any]:
+    """Return notification section + enabled notify symbols from config/watchlist.json."""
+    cfg = load_watchlist_config(config_path)
+    notif = dict(cfg.get('notification') or {})
+    symbols = [s['symbol'] for s in cfg['stocks'] if s.get('enabled', True) and s.get('notify', True)]
+    return {
+        'version': 1,
+        'profile': notif.get('profile', 'owner'),
+        'channel': notif.get('channel', 'trading'),
+        'mode': notif.get('mode', 'compact'),
+        'enabled': bool(notif.get('enabled', True)),
+        'auto_send_after_publish': bool(notif.get('auto_send_after_publish', True)),
+        'strategies': notif.get('strategies', ['stage2_us', 'contraction_us', 'bottom_fisher_us', 'checklist_us', 'buy_us']),
+        'include_all_watchlist_table': bool(notif.get('include_all_watchlist_table', True)),
+        'symbols': symbols,
+    }
+
+
+def sync_watchlist_config(config_path: Optional[Path] = None, *, conn=None, prune_removed: bool = True) -> Dict[str, int]:
+    """Synchronize config/watchlist.json into SQLite watchlist table without deleting price history.
+
+    - Benchmarks, breadth ETFs, and enabled personal stocks are marked public (is_public=1) so the
+      web UI displays them out of the box.
+    - Removed/disabled personal stocks are soft-disabled (enabled=0), keeping all price history intact.
+    """
+    from lib import db
+    from lib.settings import stamp
+
+    cfg = load_watchlist_config(config_path)
+    if conn is None:
+        with db.get_db() as own:
+            own.execute('BEGIN IMMEDIATE')
+            return sync_watchlist_config(config_path, conn=own, prune_removed=prune_removed)
+
+    now = stamp()
+    active_personal = set()
+    active_breadth = set()
+    active_benchmarks = set()
+
+    def _upsert(symbol, name, sector, source_type, yf_ticker, enabled, is_public, is_personal, is_followed, asset_group='', notify=1):
+        conn.execute('''
+            INSERT INTO watchlist(
+                symbol, name, sector, source_type, yf_ticker, enabled,
+                is_public, is_personal, is_followed, asset_group, notify, updated_at
+            )
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+            ON CONFLICT(symbol) DO UPDATE SET
+                name = excluded.name,
+                sector = excluded.sector,
+                source_type = excluded.source_type,
+                yf_ticker = excluded.yf_ticker,
+                enabled = excluded.enabled,
+                is_public = excluded.is_public,
+                is_personal = excluded.is_personal,
+                is_followed = excluded.is_followed,
+                asset_group = excluded.asset_group,
+                notify = excluded.notify,
+                updated_at = excluded.updated_at
+        ''', (symbol, name, sector, source_type, yf_ticker, int(enabled),
+              int(is_public), int(is_personal), int(is_followed), asset_group, int(notify), now))
+
+    for item in cfg['benchmarks']:
+        active_benchmarks.add(item['symbol'])
+        _upsert(item['symbol'], item['name'], item.get('sector', 'Market Index'),
+                'yfinance_only', item['yf_ticker'], 1, 1, 0, 0, 'Benchmarks', 0)
+
+    for item in cfg['breadth_etfs']:
+        active_breadth.add(item['symbol'])
+        _upsert(item['symbol'], item['name'], item.get('sector', ''),
+                'breadth_etf', item['yf_ticker'], 1, 1, 0, 0, 'Market ETFs', 0)
+
+    for item in cfg['stocks']:
+        enabled = 1 if item.get('enabled', True) else 0
+        if enabled:
+            active_personal.add(item['symbol'])
+        _upsert(item['symbol'], item['name'], item.get('sector', ''),
+                'monitored', item['yf_ticker'], enabled, 1, 1, enabled,
+                item.get('group', item.get('sector', '')), 1 if item.get('notify', True) else 0)
+
+    disabled_count = 0
+    if prune_removed:
+        keep_all = active_benchmarks | active_breadth | active_personal
+        for row in conn.execute("SELECT symbol, source_type, is_personal, enabled FROM watchlist WHERE enabled=1").fetchall():
+            sym = row['symbol']
+            if sym in keep_all:
+                continue
+            # Soft-disable personal/breadth stocks removed from watchlist.json (never delete price history).
+            if row['source_type'] in ('monitored', 'breadth_etf') or row['is_personal'] == 1:
+                conn.execute('UPDATE watchlist SET enabled=0, updated_at=? WHERE symbol=?', (now, sym))
+                disabled_count += 1
+
+    return {
+        'benchmarks': len(active_benchmarks),
+        'breadth_etfs': len(active_breadth),
+        'stocks': len(active_personal),
+        'disabled': disabled_count,
+    }
+
+
+
+# ============================================================
 # CLI 入口
 # ============================================================
 if __name__ == "__main__":

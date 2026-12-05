@@ -48,28 +48,37 @@ def report_body(conn, batch, target, pulse):
 
 
 def publish(job):
+    from lib.daily_reports import SCOPES, build_document, notification_text, store_document
+    from lib.strategies import load_strategy_config
+    enabled_count = sum(1 for entry in load_strategy_config().values() if entry.get('enabled', True))
     # Expensive aggregation happens without a write lock.
     with db.get_db() as conn:
-        pulse = compute_pulse(conn,job)
+        pulse = compute_pulse(conn, job)
+        public_doc = build_document(conn, job['run_id'], job['target_date'], pulse, 'all')
+        private_docs = [build_document(conn, job['run_id'], job['target_date'], pulse, scope) for scope in SCOPES]
+        private_texts = [notification_text(doc) for doc in private_docs]
     with db.get_db() as conn:
         conn.execute('BEGIN IMMEDIATE')
-        jobs.fence(conn,job)
+        jobs.fence(conn, job)
         latest = conn.execute('SELECT p.target_date FROM publications p JOIN current_publication c ON p.batch_id=c.batch_id WHERE c.id=1').fetchone()
         if latest and job['target_date'] < latest[0]:
             raise ValueError('An older market date cannot replace the current publication')
-        count = conn.execute('SELECT COUNT(*) FROM daily_results WHERE run_id=?',(job['run_id'],)).fetchone()[0]
-        expected = conn.execute('SELECT COUNT(*) FROM run_assets WHERE run_id=?',(job['run_id'],)).fetchone()[0]*(len(STRATEGIES)+1)
+        count = conn.execute('SELECT COUNT(*) FROM daily_results WHERE run_id=?', (job['run_id'],)).fetchone()[0]
+        expected = conn.execute('SELECT COUNT(*) FROM run_assets WHERE run_id=?', (job['run_id'],)).fetchone()[0] * (enabled_count + 1)
         if count != expected:
             raise ValueError('Incomplete result set cannot publish')
         now = stamp()
-        conn.execute('INSERT INTO publications VALUES (?,?,?,?)',(job['run_id'],job['target_date'],now,dumps(pulse)))
-        rows = conn.execute('''SELECT d.*,a.price FROM daily_results d JOIN run_assets a USING(run_id,symbol) WHERE d.run_id=?''',(job['run_id'],)).fetchall()
+        conn.execute('INSERT INTO publications VALUES (?,?,?,?)', (job['run_id'], job['target_date'], now, dumps(pulse)))
+        rows = conn.execute('''SELECT d.*,a.price FROM daily_results d JOIN run_assets a USING(run_id,symbol) WHERE d.run_id=?''', (job['run_id'],)).fetchall()
         for row in rows:
-            transition(conn,job['run_id'],row,row['price'])
-        body = report_body(conn,job['run_id'],job['target_date'],pulse)
-        conn.execute('INSERT INTO report_snapshots VALUES (?,?,?,?,?,?,1)',(job['run_id'],job['run_id'],job['target_date'],'daily',body,now))
-        from lib.daily_reports import build_document, store_document, freeze_private
-        store_document(conn, build_document(conn, job['run_id'], job['target_date'], pulse, 'all'))
-        freeze_private(conn, job['run_id'], job['target_date'], pulse)
-        conn.execute('INSERT INTO current_publication VALUES (1,?) ON CONFLICT(id) DO UPDATE SET batch_id=excluded.batch_id',(job['run_id'],))
-        conn.execute("UPDATE update_runs SET status='published',stage='complete',finished_at=? WHERE run_id=?",(now,job['run_id']))
+            transition(conn, job['run_id'], row, row['price'])
+        body = report_body(conn, job['run_id'], job['target_date'], pulse)
+        conn.execute('INSERT INTO report_snapshots VALUES (?,?,?,?,?,?,1)', (job['run_id'], job['run_id'], job['target_date'], 'daily', body, now))
+        store_document(conn, public_doc)
+        for doc, text in zip(private_docs, private_texts):
+            conn.execute('INSERT INTO report_snapshots VALUES (?,?,?,?,?,?,0)',
+                         (doc['report_id'], job['run_id'], job['target_date'], 'personal', text, now))
+            store_document(conn, doc)
+        conn.execute('INSERT INTO current_publication VALUES (1,?) ON CONFLICT(id) DO UPDATE SET batch_id=excluded.batch_id', (job['run_id'],))
+        conn.execute("UPDATE update_runs SET status='published',stage='complete',finished_at=? WHERE run_id=?", (now, job['run_id']))
+

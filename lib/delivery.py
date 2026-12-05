@@ -12,19 +12,24 @@ from lib import db
 from lib.settings import settings, stamp
 
 
-def split_message(body,limit=3000):
-    parts=[]
+def split_message(body, limit=3000):
+    parts = []
     while body:
-        cut=min(len(body),limit)
-        if cut<len(body):
-            newline=body.rfind('\n\n',0,cut)
-            if newline < 0:
-                newline=body.rfind('\n',0,cut)
-            if newline>=0:
-                cut=newline+1
+        cut = min(len(body), limit)
+        if cut < len(body):
+            section = body.rfind('\n━━', 0, cut)
+            if section > limit // 3:
+                cut = section + 1
+            else:
+                newline = body.rfind('\n\n', 0, cut)
+                if newline < 0:
+                    newline = body.rfind('\n', 0, cut)
+                if newline >= 0:
+                    cut = newline + 1
         parts.append(body[:cut])
-        body=body[cut:]
+        body = body[cut:]
     return parts or ['No content']
+
 
 
 def queue_report(conn, report_id, target, channel, key=None, body=None):

@@ -2,9 +2,16 @@ x-runtime: &runtime
   build: .
   restart: unless-stopped
   env_file: .env
+  environment:
+    INDEX_UNIVERSE_ENABLED: ${INDEX_UNIVERSE_ENABLED:-false}
+    BREADTH_MODE: ${BREADTH_MODE:-sector_etf}
+    WATCHLIST_AUTO_SYNC: ${WATCHLIST_AUTO_SYNC:-true}
+    UPDATE_TIME: ${UPDATE_TIME:-18:30}
+    NOTIFY_TIME: ${NOTIFY_TIME:-20:30}
   volumes:
     - stock-data:/app/data
     - stock-logs:/app/logs
+    - ./config:/app/config:ro
 
 services:
   web:
@@ -19,6 +26,13 @@ services:
       disable: true
   scheduler:
     <<: *runtime
+    environment:
+      INDEX_UNIVERSE_ENABLED: ${INDEX_UNIVERSE_ENABLED:-false}
+      BREADTH_MODE: ${BREADTH_MODE:-sector_etf}
+      WATCHLIST_AUTO_SYNC: ${WATCHLIST_AUTO_SYNC:-true}
+      UPDATE_TIME: ${UPDATE_TIME:-18:30}
+      NOTIFY_TIME: ${NOTIFY_TIME:-20:30}
+      AUTO_NOTIFY_ENABLED: ${AUTO_NOTIFY_ENABLED:-true}
     command: ['python', '-m', 'lib.cli', 'scheduler']
     healthcheck:
       disable: true
@@ -26,3 +40,4 @@ services:
 volumes:
   stock-data:
   stock-logs:
+

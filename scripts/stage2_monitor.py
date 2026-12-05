@@ -224,7 +224,7 @@ def check_stage2_conditions(ticker_info, loader=None, benchmark='SPY'):
             if vol_today > vol_50 * 2:
                 vol_signal = "放量"
             elif vol_20 > vol_50 * 1.3:
-                vol_signal = "缩量上涨" if price > close.iloc[-5] else "放量回调"
+                vol_signal = "放量上涨" if price > close.iloc[-5] else "放量回调"
             elif vol_20 < vol_50 * 0.7:
                 vol_signal = "缩量"
     except Exception:
