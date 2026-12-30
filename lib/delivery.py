@@ -12,7 +12,10 @@ from lib import db
 from lib.settings import settings, stamp
 
 
-def split_message(body, limit=3000):
+SECTION_PAGE_BREAK = '\n\n📋 策略精编'
+
+
+def _split_chunk(body, limit):
     parts = []
     while body:
         cut = min(len(body), limit)
@@ -28,6 +31,22 @@ def split_message(body, limit=3000):
                     cut = newline + 1
         parts.append(body[:cut])
         body = body[cut:]
+    return parts
+
+
+def split_message(body, limit=3000):
+    if not body:
+        return ['No content']
+    idx = body.find(SECTION_PAGE_BREAK)
+    if idx > 0:
+        # Preserve exact concatenation (''.join(parts) == body) while starting Message 2 cleanly.
+        split_at = idx + 2
+        pages = [body[:split_at], body[split_at:]]
+    else:
+        pages = [body]
+    parts = []
+    for page in pages:
+        parts.extend(_split_chunk(page, limit))
     return parts or ['No content']
 
 
@@ -65,7 +84,7 @@ class HubClient:
         cfg=settings()
         if not cfg.hub_url or not cfg.hub_token:
             return 'blocked',None,'hub_not_configured'
-        payload=dict(title=f'Stock Tracker {delivery["target_date"]} ({part["part"]}/{total})',message=part['body'],channel=delivery['channel'],level='info',source='stock-tracker',
+        payload=dict(title=f'Stock Tracker {delivery["target_date"]} ({part["part"]}/{total})',message=part['body'].strip(),channel=delivery['channel'],level='info',source='stock-tracker',
                      metadata={})  # The durable outbox keeps IDs; do not append JSON to reader-facing messages.
         own=self.client is None
         client=self.client or httpx.Client(timeout=httpx.Timeout(30,connect=10),follow_redirects=False)

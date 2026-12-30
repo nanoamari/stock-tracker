@@ -1,137 +1,121 @@
 {% macro volume_details(v) -%}
 {% if v and v.get('counts') %}
 {% set c=v.counts %}
-近{{ v.parameters.window_sessions }}日：放量涨{{ c.up_high }} / 缩量跌{{ c.down_low }} / 放量跌{{ c.down_high }} / 缩量涨{{ c.up_low }} / 其他{{ c.up_normal+c.down_normal+c.flat }} / 未知{{ c.unknown }}
-涨/跌日均量比 {{ fmt(v.up_down_volume_ratio) }}x（上涨{{ v.up_days }}天/下跌{{ v.down_days }}天）
-{% if v.sequence=='pullback' %}结构：放量上涨后，近{{ v.sequence_days }}日连续缩量回调
-{% elif v.sequence=='rebound' %}结构：放量下跌后，近{{ v.sequence_days }}日连续缩量反弹
+  └ 近{{ v.parameters.window_sessions }}日：放量涨{{ c.up_high }}/跌{{ c.down_high }} · 缩量涨{{ c.up_low }}/跌{{ c.down_low }}｜量比 {{ fmt(v.up_down_volume_ratio) }}x
+{% if v.sequence=='pullback' %}
+  └ 形态：放量涨后连缩量回调{{ v.sequence_days }}日
+{% elif v.sequence=='rebound' %}
+  └ 形态：放量跌后连缩量反弹{{ v.sequence_days }}日
 {% endif %}
 {% endif %}
 {%- endmacro %}
-📊 美股收盘简报｜{{ d.target_date }}（美东）
-{{ {'owner':'私人关注名单','all':'公开范围','following':'我的关注','held':'我的持有','personal':'关注或持有'}[d.scope] }} {{ d.assets|length }}只｜有效行情 {{ d.assets|length-d.missing }}/{{ d.assets|length }}
-━━━━━━━━━━━━━━━━━━
-🌐 市场概况
-{% set regimes={'bullish':'🟢 偏强 (BULLISH)','neutral':'🟡 中性 (NEUTRAL)','cautious':'🟠 谨慎 (CAUTIOUS)','bearish':'🔴 偏弱 (BEARISH)'} %}
-★ 市场状态：{{ regimes.get(d.pulse.regime,'数据不足，暂不判断') }}{% if d.pulse.score is not none %}｜综合评分 {{ d.pulse.score|int }}/100{% endif %}
-
-{% if d.pulse.get('component_scores') %}分项得分：{% for k,v in d.pulse.component_scores.items() %}{{ k }} {{ v|int }}{% if not loop.last %} · {% endif %}{% endfor %}
-
+{% set regimes={'bullish':'🟢 偏强','neutral':'🟡 中性','cautious':'🟠 谨慎','bearish':'🔴 偏弱'} %}
+{% set spy=d.pulse.indices.get('SPY') %}{% set qqq=d.pulse.indices.get('QQQ') %}{% set iwm=d.pulse.indices.get('IWM') %}{% set vix=d.pulse.indices.get('VIX') %}
+{% set spy_dist=d.pulse.distribution_days.get('SPY') %}{% set qqq_dist=d.pulse.distribution_days.get('QQQ') %}
+📊 美股收盘｜{{ d.target_date }}（美东）
+{{ {'owner':'私人关注名单','all':'公开范围','following':'我的关注','held':'我的持有','personal':'关注或持有'}[d.scope] }} {{ d.assets|length }}只｜有效 {{ d.assets|length-d.missing }}/{{ d.assets|length }}
+市场：{{ regimes.get(d.pulse.regime,'数据不足，暂不判断') }}{{ (' ' ~ (d.pulse.score|int) ~ '/100 ' ~ score_bar(d.pulse.score)) if d.pulse.score is not none else '' }}
+{% if not compact and component_scores_line %}
+分项：{{ component_scores_line }}
 {% endif %}
-{% for reason in d.pulse.get('state_factors',[]) %}⚠ 提示：{{ clean(reason) }}
-{% endfor %}
-{% for symbol in ('SPY','QQQ') %}
-{% set item=d.pulse.indices.get(symbol) %}
-• {{ symbol }} {% if item %}${{ fmt(item.get('price')) }} ({{ fmt(item.get('chg_1d'),true) }})｜MA50:{{ ('↑' if item.pct_vs_sma50>=0 else '↓') if item.get('pct_vs_sma50') is not none else '?' }} MA200:{{ ('↑' if item.pct_vs_sma200>=0 else '↓') if item.get('pct_vs_sma200') is not none else '?' }}
-  {{ volume_summary(item.get('volume_price')) }}
-{% if not compact %}{{ volume_details(item.get('volume_price')) }}{% endif %}
-{% else %}行情缺失
-{% endif %}
-{% set dist=d.pulse.distribution_days.get(symbol) %}
-  派发日：今日{{ ('是' if dist.latest_is_distribution else '否') if dist else '未知' }}｜25日有效 {{ dist.count if dist else '—' }}次{% if dist and dist.get('stalling_count') %}（滞涨 {{ dist.stalling_count }}次）{% endif %}
-
-{% endfor %}
-{% set iwm=d.pulse.indices.get('IWM') %}{% set vix=d.pulse.indices.get('VIX') %}
-• IWM {{ fmt(iwm.get('chg_1d') if iwm else none,true) }}｜VIX {{ fmt(vix.get('value') if vix else none) }} ({{ fmt(vix.get('chg_1d') if vix else none,true) }}){% if vix and vix.get('zone_label') %} · {{ vix.zone_label }}{% endif %}
-
+指数：SPY {{ ('$' ~ fmt(spy.get('price')) ~ '(' ~ fmt(spy.get('chg_1d'),true) ~ ')') if spy else '缺失' }}｜QQQ {{ ('$' ~ fmt(qqq.get('price')) ~ '(' ~ fmt(qqq.get('chg_1d'),true) ~ ')') if qqq else '缺失' }}
+      IWM {{ fmt(iwm.get('chg_1d') if iwm else none,true) }}｜VIX {{ fmt(vix.get('value') if vix else none) }}({{ fmt(vix.get('chg_1d') if vix else none,true) }}){{ (' ' ~ vix.zone_label) if vix and vix.get('zone_label') else '' }}
+结构：SPY MA50{{ ('↑' if spy.pct_vs_sma50>=0 else '↓') if spy and spy.get('pct_vs_sma50') is not none else '?' }} 200{{ ('↑' if spy.pct_vs_sma200>=0 else '↓') if spy and spy.get('pct_vs_sma200') is not none else '?' }} {{ short_vp(spy.get('volume_price') if spy else none) }}｜派发{{ spy_dist.count if spy_dist else '—' }}次{{ '(今日!)' if spy_dist and spy_dist.latest_is_distribution else '' }}
+      QQQ MA50{{ ('↑' if qqq.pct_vs_sma50>=0 else '↓') if qqq and qqq.get('pct_vs_sma50') is not none else '?' }} 200{{ ('↑' if qqq.pct_vs_sma200>=0 else '↓') if qqq and qqq.get('pct_vs_sma200') is not none else '?' }} {{ short_vp(qqq.get('volume_price') if qqq else none) }}｜派发{{ qqq_dist.count if qqq_dist else '—' }}次{{ '(今日!)' if qqq_dist and qqq_dist.latest_is_distribution else '' }}
 {% set b=d.pulse.breadth %}
 {% if b.get('version')==3 %}
-• 广度（11行业ETF+等权）：MA50↑ {{ fmt(b.get('above_sma50_pct')) }}%｜MA200↑ {{ fmt(b.get('above_sma200_pct')) }}%｜多头 {{ b.get('bullish_sectors_count',0) }}/{{ b.get('sector_analyzed',0) }}
-{% if b.get('rsp_vs_spy_20d') is not none %}  等权广度 RSP vs SPY (20D)：{{ fmt(b.rsp_vs_spy_20d,true) }}（{{ {'broad_participation':'普涨健康','narrow_leadership':'权重抱团背离','mild_divergence':'轻度分化'}.get(b.get('divergence'),'') }}）
+广度：多头 {{ b.get('bullish_sectors_count',0) }}/{{ b.get('sector_analyzed',0) }}｜MA50↑ {{ fmt_pct(b.get('above_sma50_pct')) }} · MA200↑ {{ fmt_pct(b.get('above_sma200_pct')) }}
+{% if b.get('rsp_vs_spy_20d') is not none %}
+      RSP/SPY(20D) {{ fmt(b.rsp_vs_spy_20d,true) }} {{ {'broad_participation':'普涨健康','narrow_leadership':'权重抱团背离','mild_divergence':'轻度分化'}.get(b.get('divergence'),'') }}
 {% endif %}
-{% if b.get('leaders') %}  领涨板块(5D)：{% for s in b.leaders %}{{ s.symbol }}({{ s.sector_zh }}) {{ fmt(s.chg_5d,true) }}{% if not loop.last %} · {% endif %}{% endfor %}
-
+{% if breadth_leaders_line %}
+板块：▲ {{ breadth_leaders_line }}
 {% endif %}
-{% if b.get('laggards') %}  领跌板块(5D)：{% for s in b.laggards %}{{ s.symbol }}({{ s.sector_zh }}) {{ fmt(s.chg_5d,true) }}{% if not loop.last %} · {% endif %}{% endfor %}
-
+{% if breadth_laggards_line %}
+      ▼ {{ breadth_laggards_line }}
 {% endif %}
 {% else %}
-• 广度口径：{{ '标普500 ∪ 纳指100' if b.get('version')==2 else '历史公开观察池' }}
-  站上MA50 {{ fmt(b.get('above_sma50_pct')) }}% / MA200 {{ fmt(b.get('above_sma200_pct')) }}%｜Stage 2 {{ b.stage2_count }}/{{ b.analyzed }}｜缺失 {{ b.get('missing',0) }}
+广度：MA50↑ {{ fmt_pct(b.get('above_sma50_pct')) }} / MA200↑ {{ fmt_pct(b.get('above_sma200_pct')) }}｜Stage 2 {{ b.stage2_count }}/{{ b.analyzed }}
+{% endif %}
+{% for reason in d.pulse.get('state_factors',[]) %}
+⚠ 提示：{{ clean(reason) }}
+{% endfor %}
+
+⚡ 今日异动
+{% if change_lines %}
+{% for line in change_lines %}
+{{ line }}
+{% endfor %}
+{% else %}
+今日无新增或退出信号。
+{% endif %}
+{% if resonance_line or buy_pool_line %}
+
+{% if resonance_line %}
+🔥 共振榜：{{ resonance_line }}
+{% endif %}
+{% if buy_pool_line %}
+⏳ BUY池 ({{ buy_pool_waiting|length }}只)：{{ buy_pool_line }}
+{% endif %}
 {% endif %}
 
-━━━━━━━━━━━━━━━━━━
-⚡ 今日变化与重点高光
-{% set changes=namespace(found=false) %}
-{% for a in d.assets %}{% for c in a.changes if c.strategy in groups %}
-{% set changes.found=true %}
-• {{ '🆕' if c.change=='entry' else '⚪' }} {{ clean(a.symbol) }} (${{ fmt(a.price) }}, {{ fmt(a.change_1d,true) }})：{{ names[c.strategy].split(' / ')[0] }} {{ '新增命中' if c.change=='entry' else '退出条件' }}
-{% endfor %}{% endfor %}
-{% if not changes.found %}无已确认的新增或退出变化。
+
+📋 策略精编与关注池全览｜{{ d.target_date }}
+{% for line in strategy_summary_lines %}
+{{ line }}
+{% endfor %}
+{% if has_uncomputed_strategy %}
+注：部分策略旧批次未计算，暂不判断。
 {% endif %}
-{% if resonance %}
-🔥 多策略共振（≥2策略命中）：
-{% for a in resonance[:8] %}• 🔗 {{ clean(a.symbol) }}（{{ overlaps[a.symbol] }}策略）${{ fmt(a.price) }} ({{ fmt(a.change_1d,true) }})
+
+★ 命中明细 ({{ ('展示 ' ~ matched_cards|length ~ '/' ~ matched_total ~ '只 · 省略 ' ~ matched_omitted ~ '只') if matched_omitted else (matched_total ~ '只') }})
+{% if not matched_cards %}
+{{ '旧批次未计算，暂不判断。' if has_uncomputed_strategy else '今日没有符合条件的个股。' }}
+{% else %}
+{% for item in matched_cards %}
+{{ item.symbol }} ${{ item.price }} {{ item.change }}｜{{ item.badges }}{{ ' 🆕' if item.is_new else '' }}
+  └ {{ item.vp_short }}{{ ('｜' ~ item.evidence) if item.evidence else '' }}
+{% if not compact %}{{ volume_details(item.volume_price) }}{% endif %}
 {% endfor %}
 {% endif %}
-{% if buy_pool_waiting %}
-⏳ BUY 横盘低量池（待放量触发 {{ buy_pool_waiting|length }}只）：{% for a in buy_pool_waiting[:10] %}{{ clean(a.symbol) }}{% if not loop.last %}, {% endif %}{% endfor %}
+{% if near_rows %}
 
-{% endif %}
-
-{% if include_table %}
-━━━━━━━━━━━━━━━━━━
-📋 我的关注股策略得分全景
-{% if scoreboard.matched %}
-[★ 策略命中 ({{ scoreboard.matched|length }}只)]
-{% for line in scoreboard.matched %}{{ line }}
+⏳ 接近信号 ({{ near_count }}只)
+{% for row in near_rows %}
+  {{ row|join(' · ') }}
 {% endfor %}
 {% endif %}
-{% if scoreboard.near %}
-[⏳ 接近信号 / 池内观察 ({{ scoreboard.near|length }}只)]
-{% for line in scoreboard.near %}{{ line }}
+{% if include_table and regular_grid.total %}
+
+⚪ 常规关注涨跌速览 ({{ regular_grid.total }}只)
+{% if regular_grid.up %}
+[涨 {{ regular_grid.up_count }}只]
+{% for row in regular_grid.up %}
+  {{ row|join(' · ') }}
 {% endfor %}
 {% endif %}
-{% if scoreboard.other %}
-[⚪ 常规关注 ({{ scoreboard.other|length }}只)]
-{% for line in scoreboard.other %}{{ line }}
+{% if regular_grid.down %}
+[跌 {{ regular_grid.down_count }}只]
+{% for row in regular_grid.down %}
+  {{ row|join(' · ') }}
 {% endfor %}
 {% endif %}
-{% if scoreboard.short_history %}
-[🌱 新上市 / 短历史 ({{ scoreboard.short_history|length }}只)]
-{% for line in scoreboard.short_history %}{{ line }}
+{% if regular_grid.flat %}
+[平 {{ regular_grid.flat_count }}只]
+{% for row in regular_grid.flat %}
+  {{ row|join(' · ') }}
 {% endfor %}
+{% endif %}
+{% endif %}
+{% if short_history_items or missing_line %}
+
+{% if short_history_items %}
+🌱 新股：{{ short_history_items|join(' · ') }}
+{% endif %}
+{% if missing_line %}
+⚠ 缺失 ({{ missing_assets|length }}只)：{{ missing_line }}
 {% endif %}
 {% endif %}
 
-━━━━━━━━━━━━━━━━━━
-{% for strategy,g in groups.items() %}
-{{ {'stage2_us':'📈','contraction_us':'🔎','bottom_fisher_us':'🔄','checklist_us':'📋','buy_us':'🟢'}.get(strategy,'📌') }} {{ names[strategy] }}｜Top 10
-有效 {{ g.valid }}/{{ g.expected }}｜符合 {{ g.matched|length }}只｜展示 {{ [g.matched|length,10]|min }}只{% if g.matched|length>10 %}｜省略 {{ g.matched|length-10 }}只{% endif %}
-
-{% if g.evaluated == 0 and g.expected > 0 %}旧批次未计算，暂不判断。
-{% elif not g.matched %}{{ '有效数据中无符合项，另有数据缺失' if g.valid<g.expected else '今日没有符合条件的个股' }}。
-{% endif %}
-{% for a in g.matched[:10] %}
-{% set r=a.strategies[strategy] %}{% set m=r.metrics %}{% set nested=m.get('metrics',{}) %}
-{{ '%02d'|format(loop.index) }} {{ clean(a.symbol) }}｜{{ r.score|int if r.score is not none else '—' }}分｜${{ fmt(a.price) }}｜{{ fmt(a.change_1d,true) }}{% for c in a.changes if c.strategy==strategy and c.change=='entry' %} 🆕{% endfor %}{% if overlaps.get(a.symbol,0)>1 %} 🔗{{ overlaps[a.symbol] }}策略{% endif %}
-
-  {{ volume_summary(a.get('volume_price')) }}
-{% set vp=a.get('volume_price') %}
-{% if compact and vp and vp.get('counts') %}
-  近{{ vp.parameters.window_sessions }}日：放量涨{{ vp.counts.up_high }}/跌{{ vp.counts.down_high }}｜缩量涨{{ vp.counts.up_low }}/跌{{ vp.counts.down_low }}｜涨跌量比 {{ fmt(vp.up_down_volume_ratio) }}x
-{% endif %}
-{% if not compact or loop.index<=3 %}
-{% if strategy=='stage2_us' %}  距高点 {{ fmt(m.get('pct_from_high'),true) }}｜6M {{ fmt(m.get('stock_return_6m'),true) }} / SPY {{ fmt(m.get('spy_return_6m'),true) }}
-{% elif strategy=='contraction_us' %}  带宽分位 {{ fmt(nested.get('bbw_percentile')) }}%｜10/50量比 {{ fmt(nested.get('vol_ratio')) }}x
-{% elif strategy=='bottom_fisher_us' %}  RSI {{ fmt(nested.get('rsi')) }}｜10/50量比 {{ fmt(nested.get('vol_ratio')) }}x{% if nested.get('rsi_divergence') %}｜RSI底背离{% endif %}{% if nested.get('macd_divergence') %}｜MACD底背离{% endif %}
-
-{% elif strategy=='buy_us' %}  横盘{{ m.get('parameters',{}).get('sideways_sessions','—') }}日振幅 {{ fmt(m.get('range_pct')) }}%｜低量比 {{ fmt(m.get('quiet_volume_ratio')) }}x｜放量 {{ fmt(m.get('buy_volume_multiple')) }}x｜参考价 ${{ fmt(m.get('reference_price')) }}
-{% else %}  周线 {{ clean(m.get('weekly_impulse','—')) }}｜{{ r.passed }}/{{ r.total }}条件（含本周暂态）
-{% endif %}
-{% if not compact %}{{ volume_details(a.get('volume_price')) }}
-{% endif %}
-{% endif %}
-
-{% endfor %}
-{% if g.near %}接近符合 {{ g.near|length }}只。
-{% endif %}
-
-{% endfor %}
-{% if d.missing or d.get('strategy_missing',0) %}
-━━━━━━━━━━━━━━━━━━
-⚠ 数据状态：行情异常 {{ d.missing }}只｜短历史/策略未满 {{ d.get('strategy_missing',0) }}只
-{% for a in d.assets if a.status!='ok' %}• {{ clean(a.symbol) }}：行情不可用（{{ a.actual_date or '无日期' }}）
-{% endfor %}
-{% endif %}
-评分仅作条件检查参考，不代表胜率。看板：{{ d.url if d.scope=='owner' else d.url.split('/reports/')[0] }}
+评分仅作条件参考，不代表胜率。
+🔗 看板：{{ d.url if d.scope=='owner' else d.url.split('/reports/')[0] }}

@@ -68,8 +68,9 @@ def test_unified_watchlist_config_and_sync(database, tmp_path):
     assert len(etf_syms) == 12
     assert 'RSP' in etf_syms and 'XLK' in etf_syms
     assert 'SKHY' in stock_syms
+    assert {'BUG', 'PANW', 'NTSK', 'CRWD'}.issubset(stock_syms)
     assert 'SIVE.ST' not in stock_syms
-    assert len(stock_syms) == len(set(stock_syms)) == 55
+    assert len(stock_syms) == len(set(stock_syms)) == 59
 
     # sync_watchlist_config() marks stocks public and soft-disables removed stocks without deleting prices.
     custom = tmp_path / 'watchlist.json'
@@ -547,11 +548,13 @@ def test_delay_notice_and_redesigned_auto_digest(database, tmp_path, monkeypatch
     formal_res = digest.send_auto_digest('2026-10-20', wl_path, client=hub)
     assert formal_res is not None
     assert formal_res['status'] == 'sent' and formal_res['readiness'] == 'ready'
-    full_body = ''.join(call[1]['body'] for call in hub.calls[1:])
-    assert '美股收盘简报' in full_body
-    assert '我的关注股策略得分全景' in full_body
+    digest_parts = [call[1]['body'] for call in hub.calls[1:]]
+    assert len(digest_parts) == 2
+    assert '美股收盘｜' in digest_parts[0]
+    assert '策略精编与关注池全览' in digest_parts[1]
+    full_body = ''.join(digest_parts)
     assert 'AAA' in full_body and 'BBB' in full_body and 'NEWIPO' in full_body
-    assert all(len(call[1]['body']) <= 3000 for call in hub.calls[1:])
+    assert all(len(part) <= 3000 for part in digest_parts)
 
     # Repeating formal auto digest is idempotent (returns None, no duplicate send).
     count_before = len(hub.calls)
