@@ -132,21 +132,22 @@ def test_notification_top10_eligibility_ties_and_legacy():
                                  breadth=dict(stage2_count=0,analyzed=0)),url='https://example.com/')
     for mode in ('compact','standard'):
         body=notification_text(doc,mode)
-        assert '符合 14只｜展示 10只｜省略 4只' in body
-        assert 'S09｜' in body and 'S10｜' not in body and 'S13｜' not in body
-        assert 'INVALID｜' not in body and 'NEAR｜' not in body and 'BENCH｜' not in body
-        assert body.index('S00｜') < body.index('S01｜')
+        assert '展示 10/14只 · 省略 4只' in body
+        assert 'S09 $' in body and 'S10 $' not in body and 'S13 $' not in body
+        assert 'INVALID $' not in body and 'NEAR $' not in body and 'BENCH $' not in body
+        assert body.index('S00 $') < body.index('S01 $')
         assert '旧批次未计算' in body and '今日没有符合' not in body  # missing strategy data
-        assert 'Checklist' not in body and '全部每日行情' not in body
+        assert 'BC清单' not in body and '全部每日行情' not in body
         parts=split_message(body)
+        assert len(parts)==2
         assert ''.join(parts)==body and all(len(p)<=3000 for p in parts)
     # Tie: more conditions first, then stable symbol order; holding does not dominate.
     assets[1]['strategies']['stage2_us'].update(score=100,passed=9)
     body=notification_text(doc)
-    assert body.index('S01｜') < body.index('S00｜')
+    assert body.index('S01 $') < body.index('S00 $')
     doc['config']={'strategies':['checklist_us']}
     body=notification_text(doc)
-    assert 'Checklist' in body and 'Stage 2 趋势｜Top' not in body
+    assert 'BC清单' in body and 'S2趋势' not in body
 
 
 def test_frozen_pipeline_results_and_digest_no_recalculation(database, monkeypatch):

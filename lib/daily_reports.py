@@ -133,51 +133,138 @@ def load_document(conn, identifier):
     return json.loads(row[0]) if row else None
 
 
+STRATEGY_COMPACT_LABELS = {
+    'stage2_us': 'S2趋势',
+    'contraction_us': 'VCP收缩',
+    'bottom_fisher_us': 'BF逆势',
+    'checklist_us': 'BC清单',
+    'buy_us': 'BUY买点',
+}
+
+_VP_SHORT_STATE = {
+    'up_high': '放量涨',
+    'up_low': '缩量涨',
+    'up_normal': '平量涨',
+    'down_high': '放量跌',
+    'down_low': '缩量跌',
+    'down_normal': '平量跌',
+    'flat': '平盘',
+    'unknown': '量未知',
+}
+
+
+def _score_bar(val) -> str:
+    if val is None:
+        return ''
+    filled = max(0, min(10, int(round(float(val) / 10.0))))
+    return '█' * filled + '░' * (10 - filled)
+
+
 def _short_vp(vp) -> str:
-    if not vp or vp.get('status') in ('insufficient_data', 'unavailable'):
-        return '量价—'
+    if not vp:
+        return '量价未计算'
+    if vp.get('status') in ('insufficient_data', 'unavailable'):
+        return '量价不足'
     today = vp.get('today') or {}
-    label = VP_LABELS.get(today.get('state'), '未知')
+    label = _VP_SHORT_STATE.get(today.get('state'), '量未知')
     rvol = today.get('rvol')
-    return f'{label}{rvol:.1f}x' if rvol is not None else label
+    rvol_txt = f'{rvol:.1f}x' if rvol is not None else ''
+    confirm = {'bullish': '偏多', 'bearish': '偏空', 'mixed': '混合', 'unknown': ''}.get(vp.get('confirmation'), '')
+    tail = f' {confirm}' if confirm else ''
+    return f'量价:{label}{rvol_txt}{tail}'
 
 
-def _format_stock_score_row(asset, selected_strategies) -> str:
-    """Compact one-line scoreboard entry for a single watchlist stock across selected strategies."""
-    sym = asset['symbol']
-    price = f'{asset["price"]:,.2f}' if asset.get('price') is not None else '—'
-    chg = f'{asset["change_1d"]:+.1f}%' if asset.get('change_1d') is not None else '—'
-    if asset.get('status') != 'ok':
-        return f'{sym} {price} ({chg}) | 行情异常({asset.get("status", "missing")})'
+def _chunk(items, size):
+    return [items[i:i + size] for i in range(0, len(items), size)]
 
-    # Short-history new listing (e.g. SKHY)
+
+def _fmt_num(value, percent=False):
+    return '—' if value is None else f'{value:+.1f}%' if percent else f'{value:,.2f}'
+
+
+def _clean_text(value):
+    return ' '.join(str(value).split())
+
+
+def _is_short_history(asset) -> bool:
     valid_n = asset.get('valid_sessions')
-    if valid_n is not None and valid_n < 252 and asset.get('strategies', {}).get('stage2_us', {}).get('status') == 'insufficient_data':
-        buy_r = asset.get('strategies', {}).get('buy_us', {})
-        buy_tag = 'BUY:✅' if (buy_r.get('status') == 'ok' and buy_r.get('is_signal')) else ('BUY:池内' if buy_r.get('metrics', {}).get('in_buy_pool') else '')
-        extra = f' · {buy_tag}' if buy_tag else ''
-        return f'{sym} ${price} ({chg}) | 新股 {valid_n}/252日{extra} | {_short_vp(asset.get("volume_price"))}'
+    return (
+        valid_n is not None
+        and valid_n < 252
+        and asset.get('strategies', {}).get('stage2_us', {}).get('status') == 'insufficient_data'
+    )
 
-    parts = []
-    for sid in selected_strategies:
-        short = SHORT_NAMES.get(sid, sid)
+
+def _strategy_badge(asset, sid) -> str:
+    short = SHORT_NAMES.get(sid, sid)
+    r = asset.get('strategies', {}).get(sid, {})
+    if sid == 'buy_us':
+        return 'BUY✅'
+    sc = r.get('score')
+    return f'{short}:{int(round(sc))}' if sc is not None else f'{short}✅'
+
+
+def _matched_evidence(asset, hit_sids) -> str:
+    """Build up to two concise metric snippets prioritized by actionability."""
+    priority = ('buy_us', 'contraction_us', 'bottom_fisher_us', 'stage2_us', 'checklist_us')
+    ordered = [s for s in priority if s in hit_sids] + [s for s in hit_sids if s not in priority]
+    snippets = []
+    for sid in ordered:
         r = asset.get('strategies', {}).get(sid, {})
-        if not r or r.get('status') != 'ok':
-            parts.append(f'{short}:—')
-            continue
+        m = r.get('metrics') or {}
+        nested = m.get('metrics') or {}
         if sid == 'buy_us':
-            if r.get('is_signal'):
-                parts.append('BUY:✅')
-            elif r.get('metrics', {}).get('in_buy_pool'):
-                parts.append('BUY:池内')
-            else:
-                parts.append('BUY:·')
-        else:
-            sc = r.get('score')
-            sc_txt = f'{int(round(sc))}' if sc is not None else '—'
-            mark = '✅' if r.get('is_signal') else ('⏳' if r.get('near') else '')
-            parts.append(f'{short}:{sc_txt}{mark}')
-    return f'{sym} ${price} ({chg}) | ' + ' '.join(parts) + f' | {_short_vp(asset.get("volume_price"))}'
+            mult = m.get('buy_volume_multiple')
+            ref = m.get('reference_price')
+            rng = m.get('range_pct')
+            parts = []
+            if mult is not None:
+                parts.append(f'放量{mult:.1f}x')
+            elif rng is not None:
+                parts.append(f'振幅{rng:.1f}%')
+            if ref is not None:
+                parts.append(f'破${ref:,.2f}')
+            if parts:
+                snippets.append(' '.join(parts))
+        elif sid == 'contraction_us':
+            bbw = nested.get('bbw_percentile')
+            vr = nested.get('vol_ratio')
+            parts = []
+            if bbw is not None:
+                parts.append(f'带宽{bbw:.0f}%')
+            if vr is not None:
+                parts.append(f'量比{vr:.2f}x')
+            if parts:
+                snippets.append(' '.join(parts))
+        elif sid == 'bottom_fisher_us':
+            rsi = nested.get('rsi')
+            div = nested.get('rsi_divergence') or nested.get('macd_divergence')
+            if rsi is not None:
+                snippets.append(f'RSI {rsi:.0f}' + (' 底背离' if div else ''))
+            elif div:
+                snippets.append('底背离')
+        elif sid == 'stage2_us':
+            pfh = m.get('pct_from_high')
+            ret6 = m.get('stock_return_6m')
+            if pfh is not None:
+                s = f'距高{pfh:+.1f}%'
+                if len(ordered) == 1 and ret6 is not None:
+                    s += f' 6M{ret6:+.1f}%'
+                snippets.append(s)
+        elif sid == 'checklist_us':
+            imp = _clean_text(m.get('weekly_impulse', '')) if m.get('weekly_impulse') else ''
+            passed, total = r.get('passed'), r.get('total')
+            if passed is not None and total:
+                snippets.append((f'周线{imp} ' if imp else '') + f'{passed}/{total}')
+        if len(snippets) >= 2:
+            break
+    return ' · '.join(snippets)
+
+
+def _format_regular_item(asset) -> str:
+    sym = _clean_text(asset['symbol'])
+    chg = asset.get('change_1d')
+    return f'{sym} {chg:+.1f}%' if chg is not None else f'{sym} —'
 
 
 def notification_text(document, mode='standard'):
@@ -189,18 +276,13 @@ def notification_text(document, mode='standard'):
         lstrip_blocks=True,
     )
 
-    def fmt(value, percent=False):
-        return '—' if value is None else f'{value:+.1f}%' if percent else f'{value:,.2f}'
-
-    def clean(value):
-        return ' '.join(str(value).split())
-
     cfg = document.get('config') or {}
     # Keep default legacy 4 strategies when config.strategies is absent on legacy docs (without checklist),
     # while v2 watchlist.json explicitly includes all 5 strategies!
     default_list = ['stage2_us', 'contraction_us', 'bottom_fisher_us', 'buy_us']
     selected = cfg.get('strategies', default_list)
     include_table = bool(cfg.get('include_all_watchlist_table', False))
+    compact = mode == 'compact'
 
     groups = {}
     eligible = [a for a in document['assets'] if a.get('role') not in ('benchmark', 'breadth_etf')]
@@ -234,35 +316,9 @@ def notification_text(document, mode='standard'):
 
     overlaps = {a['symbol']: sum(a in g['matched'] for g in groups.values()) for a in eligible}
 
-    # Build tiered watchlist scoreboard (strong signals -> near/in-pool -> rest -> short-history IPOs)
-    scoreboard = {'matched': [], 'near': [], 'other': [], 'short_history': []}
-    if include_table:
-        def _heat(a):
-            sig_cnt = overlaps.get(a['symbol'], 0)
-            best_sc = max((a['strategies'].get(s, {}).get('score') or 0 for s in selected if a['strategies'].get(s, {}).get('status') == 'ok'), default=0)
-            return (-sig_cnt, -best_sc, -(a.get('change_1d') or -999), a['symbol'])
-
-        for a in sorted(eligible, key=_heat):
-            row_text = _format_stock_score_row(a, selected)
-            if a.get('status') != 'ok':
-                continue
-            valid_n = a.get('valid_sessions')
-            is_short = valid_n is not None and valid_n < 252 and a.get('strategies', {}).get('stage2_us', {}).get('status') == 'insufficient_data'
-            if overlaps.get(a['symbol'], 0) > 0:
-                scoreboard['matched'].append(row_text)
-            elif is_short:
-                scoreboard['short_history'].append(row_text)
-            elif any(a['strategies'].get(s, {}).get('near') for s in selected):
-                scoreboard['near'].append(row_text)
-            else:
-                scoreboard['other'].append(row_text)
-
-    # Highlighted multi-strategy resonance & BUY-pool waiting list
-    resonance = [
-        a for a in eligible
-        if overlaps.get(a['symbol'], 0) >= 2
-    ]
-    resonance.sort(key=lambda a: (-overlaps[a['symbol']], a['symbol']))
+    # Highlighted multi-strategy resonance & BUY-pool waiting list (Message 1)
+    resonance = [a for a in eligible if overlaps.get(a['symbol'], 0) >= 2]
+    resonance.sort(key=lambda a: (-overlaps[a['symbol']], -(a.get('change_1d') or -999), a['symbol']))
     buy_pool_waiting = [
         a for a in eligible
         if a.get('status') == 'ok'
@@ -270,22 +326,204 @@ def notification_text(document, mode='standard'):
         and a['strategies']['buy_us'].get('metrics', {}).get('in_buy_pool')
         and not a['strategies']['buy_us'].get('is_signal')
     ]
+    buy_pool_waiting.sort(key=lambda a: a['symbol'])
+
+    # Strategy overview strip (Message 2 header)
+    strategy_summary = []
+    has_uncomputed_strategy = False
+    for sid in selected:
+        g = groups[sid]
+        uncomputed = g['evaluated'] == 0 and g['expected'] > 0
+        if uncomputed:
+            has_uncomputed_strategy = True
+        strategy_summary.append(dict(
+            sid=sid,
+            label=STRATEGY_COMPACT_LABELS.get(sid, SHORT_NAMES.get(sid, sid)),
+            matched=len(g['matched']),
+            valid=g['valid'],
+            expected=g['expected'],
+            uncomputed=uncomputed,
+        ))
+
+    # Aggregated matched cards (Message 2): include stocks in Top 10 of at least one selected strategy
+    all_matched_syms = {a['symbol'] for g in groups.values() for a in g['matched']}
+    top_matched_syms = {a['symbol'] for g in groups.values() for a in g['matched'][:10]}
+
+    def _matched_rank(a):
+        top_sids = [s for s in selected if a in groups[s]['matched'][:10]]
+        best_sc = max((a['strategies'][s].get('score') or 0 for s in top_sids), default=0)
+        best_passed = max((a['strategies'][s].get('passed') or 0 for s in top_sids), default=0)
+        return (-len(top_sids), -best_sc, -best_passed, a['symbol'])
+
+    top_matched_assets = sorted(
+        [a for a in eligible if a['symbol'] in top_matched_syms],
+        key=_matched_rank,
+    )
+    max_cards = 15 if compact else 20
+    matched_cards = []
+    for a in top_matched_assets[:max_cards]:
+        hit_sids = [s for s in selected if a in groups[s]['matched']]
+        badges = ' '.join(_strategy_badge(a, s) for s in hit_sids)
+        is_new = any(c['change'] == 'entry' and c['strategy'] in groups for c in a.get('changes', []))
+        matched_cards.append(dict(
+            asset=a,
+            symbol=_clean_text(a['symbol']),
+            price=_fmt_num(a.get('price')),
+            change=_fmt_num(a.get('change_1d'), True),
+            badges=badges,
+            is_new=is_new,
+            vp_short=_short_vp(a.get('volume_price')),
+            evidence=_matched_evidence(a, hit_sids),
+            volume_price=a.get('volume_price'),
+        ))
+    matched_total = len(all_matched_syms)
+    matched_omitted = max(0, matched_total - len(matched_cards))
+
+    # Near-signal & BUY-pool stocks (excluding already matched and short-history IPOs)
+    near_items = []
+    near_syms = set()
+    for a in sorted(eligible, key=lambda x: (-(x.get('change_1d') or -999), x['symbol'])):
+        if a.get('status') != 'ok' or a['symbol'] in all_matched_syms or _is_short_history(a):
+            continue
+        tags = []
+        for s in selected:
+            r = a['strategies'].get(s, {})
+            if r.get('status') != 'ok':
+                continue
+            if s == 'buy_us' and r.get('metrics', {}).get('in_buy_pool'):
+                tags.append('BUY池')
+            elif r.get('near'):
+                tags.append(f'{SHORT_NAMES.get(s, s)}⏳')
+        if tags:
+            near_syms.add(a['symbol'])
+            chg = _fmt_num(a.get('change_1d'), True)
+            near_items.append(f"{_clean_text(a['symbol'])} {chg}({'·'.join(tags)})")
+
+    # Short-history IPOs (e.g. SKHY)
+    short_history_items = []
+    short_syms = set()
+    for a in sorted(eligible, key=lambda x: x['symbol']):
+        if a.get('status') != 'ok' or not _is_short_history(a):
+            continue
+        short_syms.add(a['symbol'])
+        chg = _fmt_num(a.get('change_1d'), True)
+        buy_r = a.get('strategies', {}).get('buy_us', {})
+        extra = ''
+        if buy_r.get('status') == 'ok' and buy_r.get('is_signal'):
+            extra = ' BUY✅'
+        elif buy_r.get('status') == 'ok' and buy_r.get('metrics', {}).get('in_buy_pool'):
+            extra = ' BUY池'
+        short_history_items.append(f"{_clean_text(a['symbol'])} {chg}({a['valid_sessions']}日{extra})")
+
+    # Compact 3-per-line regular watchlist gain/loss grid (when include_table is enabled)
+    regular_grid = {'total': 0, 'up': [], 'down': [], 'flat': [], 'up_count': 0, 'down_count': 0, 'flat_count': 0}
+    if include_table:
+        regular_assets = [
+            a for a in eligible
+            if a.get('status') == 'ok'
+            and a['symbol'] not in all_matched_syms
+            and a['symbol'] not in near_syms
+            and a['symbol'] not in short_syms
+        ]
+        ups = sorted(
+            [a for a in regular_assets if a.get('change_1d') is not None and a['change_1d'] > 0],
+            key=lambda x: (-x['change_1d'], x['symbol']),
+        )
+        downs = sorted(
+            [a for a in regular_assets if a.get('change_1d') is not None and a['change_1d'] < 0],
+            key=lambda x: (x['change_1d'], x['symbol']),
+        )
+        flats = sorted(
+            [a for a in regular_assets if a.get('change_1d') is None or a['change_1d'] == 0],
+            key=lambda x: x['symbol'],
+        )
+        regular_grid = dict(
+            total=len(regular_assets),
+            up=_chunk([_format_regular_item(a) for a in ups], 3),
+            down=_chunk([_format_regular_item(a) for a in downs], 3),
+            flat=_chunk([_format_regular_item(a) for a in flats], 3),
+            up_count=len(ups),
+            down_count=len(downs),
+            flat_count=len(flats),
+        )
+
+    missing_assets = [a for a in document['assets'] if a.get('status') != 'ok']
+
+    # Pre-formatted lines for clean, deterministic newlines in Jinja2
+    change_lines = []
+    for a in document['assets']:
+        for c in a.get('changes', []):
+            if c['strategy'] not in groups:
+                continue
+            icon = '🆕' if c['change'] == 'entry' else '⚪'
+            verb = '触发' if (c['change'] == 'entry' and c['strategy'] == 'buy_us') else ('新增' if c['change'] == 'entry' else '退出')
+            res_tag = f'（{overlaps[a["symbol"]]}策略共振）' if (c['change'] == 'entry' and overlaps.get(a['symbol'], 0) >= 2) else ''
+            change_lines.append(
+                f"{icon} {_clean_text(a['symbol'])} (${_fmt_num(a.get('price'))}, {_fmt_num(a.get('change_1d'), True)}) {verb} {SHORT_NAMES[c['strategy']]}{res_tag}"
+            )
+
+    resonance_line = ' · '.join(f"{_clean_text(a['symbol'])}({overlaps[a['symbol']]})" for a in resonance[:8])
+    buy_pool_line = ' · '.join(_clean_text(a['symbol']) for a in buy_pool_waiting[:12])
+    missing_line = ' · '.join(_clean_text(a['symbol']) for a in missing_assets)
+
+    breadth = document['pulse'].get('breadth') or {}
+    breadth_leaders_line = ' · '.join(
+        f"{s['symbol']}({s['sector_zh']}){_fmt_num(s.get('chg_5d'), True)}"
+        for s in (breadth.get('leaders') or [])[:3]
+    )
+    breadth_laggards_line = ' · '.join(
+        f"{s['symbol']}({s['sector_zh']}){_fmt_num(s.get('chg_5d'), True)}"
+        for s in (breadth.get('laggards') or [])[:3]
+    )
+
+    strategy_summary_lines = []
+    for idx, row in enumerate(_chunk(strategy_summary, 3)):
+        prefix = '策略：' if idx == 0 else '      '
+        body_str = ' · '.join(f"{s['label']} {'未计算' if s['uncomputed'] else s['matched']}" for s in row)
+        strategy_summary_lines.append(prefix + body_str)
+
+    component_scores_line = ' · '.join(
+        f'{k} {int(v)}' for k, v in (document['pulse'].get('component_scores') or {}).items()
+    )
+
+    def _fmt_pct_plain(value):
+        return '—' if value is None else f'{value:.1f}%'
 
     return env.get_template('daily_notification.txt.j2').render(
         d=document,
         names=NAMES,
         short_names=SHORT_NAMES,
         groups=groups,
-        compact=mode == 'compact',
-        fmt=fmt,
-        clean=clean,
+        compact=compact,
+        fmt=_fmt_num,
+        fmt_pct=_fmt_pct_plain,
+        clean=_clean_text,
+        score_bar=_score_bar,
+        short_vp=_short_vp,
         volume_summary=volume_summary,
         overlaps=overlaps,
         include_table=include_table,
-        scoreboard=scoreboard,
         resonance=resonance,
+        resonance_line=resonance_line,
         buy_pool_waiting=buy_pool_waiting,
+        buy_pool_line=buy_pool_line,
+        change_lines=change_lines,
+        component_scores_line=component_scores_line,
+        breadth_leaders_line=breadth_leaders_line,
+        breadth_laggards_line=breadth_laggards_line,
         selected_strategies=selected,
+        strategy_summary=strategy_summary,
+        strategy_summary_lines=strategy_summary_lines,
+        has_uncomputed_strategy=has_uncomputed_strategy,
+        matched_cards=matched_cards,
+        matched_total=matched_total,
+        matched_omitted=matched_omitted,
+        near_rows=_chunk(near_items, 2),
+        near_count=len(near_items),
+        regular_grid=regular_grid,
+        short_history_items=short_history_items,
+        missing_assets=missing_assets,
+        missing_line=missing_line,
     ).strip()
 
 

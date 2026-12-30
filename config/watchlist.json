@@ -179,6 +179,10 @@
     {"symbol": "ZETA",  "name": "Zeta Global",               "sector": "Marketing Tech",            "group": "Growth",         "enabled": true, "notify": true},
     {"symbol": "RBLX",  "name": "Roblox",                    "sector": "Gaming",                    "group": "Growth",         "enabled": true, "notify": true},
     {"symbol": "LMND",  "name": "Lemonade",                  "sector": "Insurtech",                 "group": "Growth",         "enabled": true, "notify": true},
+    {"symbol": "BUG",   "name": "Global X Cybersecurity ETF","sector": "Cybersecurity ETF",         "group": "Cybersecurity",  "enabled": true, "notify": true},
+    {"symbol": "PANW",  "name": "Palo Alto Networks",        "sector": "Cybersecurity",             "group": "Cybersecurity",  "enabled": true, "notify": true},
+    {"symbol": "NTSK",  "name": "Netskope",                  "sector": "Cybersecurity",             "group": "Cybersecurity",  "enabled": true, "notify": true},
+    {"symbol": "CRWD",  "name": "CrowdStrike Holdings",      "sector": "Cybersecurity",             "group": "Cybersecurity",  "enabled": true, "notify": true},
     {"symbol": "EWY",   "name": "iShares MSCI South Korea ETF", "sector": "International ETF",      "group": "ETFs",           "enabled": true, "notify": true}
   ],
   "notification": {

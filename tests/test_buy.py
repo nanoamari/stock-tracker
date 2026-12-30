@@ -131,7 +131,7 @@ def test_unknown_old_batch_and_buy_notification(client):
     with db.get_db() as conn:
         pulse=json.loads(conn.execute('SELECT pulse FROM publications WHERE batch_id=?',(batch,)).fetchone()[0])
         document=build_document(conn,batch,'2026-10-20',pulse,'all')
-        assert 'BUY｜Top 10' in notification_text(document)
+        assert 'BUY买点' in notification_text(document)
         conn.execute("DELETE FROM daily_results WHERE run_id=? AND strategy_id='buy_us'",(batch,))
     response=client.get('/api/assets',params={'batch':batch,'symbols':'AAA'}).json()
     assert response['evaluated_counts']['buy_us']==0
